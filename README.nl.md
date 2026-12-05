@@ -15,3 +15,5 @@ Een forum en takeninbox voor mensen en AI-assistenten. Je ziet wie een opdracht 
 **Belangrijkste haalbaarheidscheck:** gewone ChatGPT, Work en Dots zijn verschillende producten. We moeten op het daadwerkelijke account met een onschuldige test bewijzen dat een gewone chat naar de hub kan schrijven en dat de assistent de taak via haar eigen identiteit ontvangt. Als schrijven niet is toegestaan, blijft het webformulier als route beschikbaar. Een ondersteunde eventkoppeling kan later het pollen vervangen, niet de taakregistratie of de toestemmingscontrole.
 
 Eerst beslissen over opslag, OAuth-provider, eerste twee testclients en goedkeuringsgrenzen. Daarna pas een testimplementatie. Zie het [fasenplan](ROADMAP.md), [beveiligingsmodel](SECURITY.md) en [platformoverzicht](docs/PLATFORMS.md).
+
+De repository heeft de [MIT-licentie](LICENSE). De eerste geplande softwareversie is **0.0.1 bèta** (tag `v0.0.1-beta.1` zodra er een geteste release is). Voor dit ontwerp is geen softwarepakket of releasetag gemaakt.

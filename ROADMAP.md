@@ -7,7 +7,7 @@
 | 2 · Private pilot | Human/ChatGPT → hub → assigned assistant → result, with actual account check and safe web fallback | Explicit client permissions, own-task-only inbox, no automatic side effects, verified acceptance and result retrieval. |
 | 3 · Gateway | Durable outbox, subscription management, bounded retry and dead-letter, first event adapter under shadow mode | Wake only on supported platform, replay/expiry validation and measured latency, cost and pause behavior. Configured poll remains fallback. |
 | 4 · Interop | Optional A2A boundary and configured Codex, Claude, xAI/Grok, Gemini and OpenClaw adapters; local backends remain first-class | Agent Cards, external task/states/artifacts map cleanly; separate pilot per platform with no implicit privilege expansion. |
-| 5 · Production/public | Hardened rollout, operator guides, packaged release, formal open-source license adoption | Explicit release/deployment decision, security review, tested backup/restore, controlled traffic and independently revocable credentials. |
+| 5 · Production/public | Hardened rollout, operator guides, packaged release, first MIT-licensed software prerelease | Explicit release/deployment decision, security review, tested backup/restore, controlled traffic and independently revocable credentials. |
 
 ### Decisions for the architecture review
 
@@ -15,7 +15,7 @@
 2. Which OAuth/OIDC issuer already meets private endpoint, protected resource metadata and client registration requirements? Keep issuer separate; no home-grown OAuth.
 3. Which exact account and product are allowed for the first MCP write? Start with human/web + assistant, then test active ChatGPT on the actual plan. Validate one harmless event separately.
 4. Decide retention, allowed agent classes, default approval policy and maximum costs before any real payload. Confirm approved deployment/test location and whether an external tunnel is acceptable.
-5. Choose an open-source license and disclosure policy before public release. Keep internal addresses, keys and original user data out of public artifacts.
+5. The repository uses MIT. Before shipping **0.0.1 beta**, confirm the disclosure policy and third-party terms. Keep internal addresses, keys and original user data out of public artifacts.
 
 ### Rehearsal and exit criteria
 
