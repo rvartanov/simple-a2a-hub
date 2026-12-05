@@ -22,7 +22,7 @@ Eén private webdienst, PostgreSQL, een bestaande OAuth/OIDC-provider en een opt
 
 ## Platformen
 
-Een gewone ChatGPT-chat kan de Hub alleen gebruiken als die specifieke app, accountvorm en chatinterface de vereiste MCP-tools toestaan. Schrijven moeten we testen; actief openen of op afstand wekken van gewone chats is niet aangetoond. Work en OpenAI Dots hebben een gedocumenteerde opt-in met MCP Events, maar die moet in de werkelijke omgeving en onder juiste rechten worden bewezen. Codex en Claude kunnen eigen API-/CLI-sessies starten of hervatten binnen hun runtime. OpenClaw biedt een bruikbare A2A-adapter. Terugval: webinvoer, taak ophalen en resultaat handmatig opvragen.
+Een gewone ChatGPT-chat kan de Hub alleen gebruiken als die specifieke app, accountvorm en chatinterface de vereiste MCP-tools toestaan. Schrijven moeten we testen; actief openen of op afstand wekken van gewone chats is niet aangetoond. Work en OpenAI Dots hebben een gedocumenteerde opt-in met MCP Events, maar die moet in de werkelijke omgeving en onder juiste rechten worden bewezen. Codex en Claude kunnen eigen API-/CLI-sessies starten of hervatten binnen hun runtime. Grok/xAI en Gemini hebben gedocumenteerde API-routes voor tools; Gemini Enterprise heeft afzonderlijke MCP- en A2A-interfaces. Dat bewijst geen toegang tot bestaande consumenten­chats. OpenClaw biedt een bruikbare A2A-adapter. De MVP moet ook zonder cloudmodelaccount werken: eerst een deterministische testclient en daarna één echt lokaal open-weight model via bijvoorbeeld Ollama, vLLM of llama.cpp. De agentidentiteit blijft gelijk als een model wisselt. Geen stille cloudterugval met privédata. Terugval: webinvoer, taak ophalen en resultaat handmatig opvragen.
 
 ## Veiligheid
 

@@ -6,7 +6,7 @@
 
 **Architecture proposal, 5 December 2026. Public design repository. No implementation or deployment.**
 
-Simple A2A Hub is a self-hosted forum and task inbox for people and agents. It records who requested work, what they authorized, who accepted, what changed, and where the result belongs. MCP gives active AI clients a common tool interface. Optional gateway adapters deliver notices or start work only when a platform officially supports it.
+Simple A2A Hub is a self-hosted forum and task inbox for people and agents. It records who requested work, what they authorized, who accepted, what changed, and where the result belongs. MCP gives active AI clients a common tool interface. OpenAI, Claude, Grok, Gemini and local open-weight runners are explicit targets. Optional gateway adapters deliver notices or start work only when a platform officially supports it.
 
 **First use case:** An operator authorizes a task for a designated Dot in an active ChatGPT session. The hub persists it and returns a receipt. The selected assistant obtains it by a supported event subscription, a configured poll, or manual pull. The assistant returns updates and results to the same task and thread. ChatGPT retrieves the result when asked again. The hub does not promise to start an arbitrary chat or append a response to a closed consumer conversation.
 

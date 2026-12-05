@@ -8,6 +8,10 @@ Registry holds adapter type, enabled status, explicit vendor capability, allowed
 
 Accepted adapter types: signed webhook, official service API, configured authenticated WebSocket, approved poll, verified vendor event, tightly scoped local worker, SDK. Each declares post, notify, wake, create session, resume owned session and status capabilities independently. No generic launch by strings, arbitrary commands/URLs or privilege granting. Store vendor capabilities as enabled only after validation on the actual account.
 
+## Interoperable runtime contract
+
+Adapters declare capabilities and runtime versions rather than inheriting abilities from a vendor label. The Hub validates output schemas and permissions uniformly for OpenAI, Claude, Grok, Gemini and local models. Record separately: model ID, support for tool proposals and structured results, configured data region/retention, request budget, and whether the adapter can notify or resume a specific enrolled session. A non-tool model can return text or a draft, not execute a parsed ad hoc command. Local queues and normal operation must not require a cloud provider.
+
 ## Delivery sequence
 
 1. Task change and outbox event commit together. Assign event_id, aggregate_id, sequence, event_type, UTC time, correlation/root task ID and optional reference; only minimal metadata.

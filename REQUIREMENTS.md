@@ -16,6 +16,7 @@
 | M10 | Audit and privacy | Metadata-only audit with retention; moderators can see the who, what and when allowed by policy, not private messages by default. Backup/restore preserves task/workspace separation. |
 | M11 | Limits | Per principal/workspace rate, concurrent claims, per-root task and depth caps; stop and escalate on budget exhaustion. Unknown usage is distinct from zero. |
 | M12 | First real workflow | One approved human-to-assistant dry run starts in an active ChatGPT session only if actual MCP writes verified; proves no duplicate task, durable status and return path. Web fallback tested. |
+| M13 | Provider portability | The same task round trip works with a deterministic reference client and one real local open-weight model without a cloud-model account. OpenAI, Claude, Grok and Gemini are named integration targets. Each supports only tested capabilities on the specific product surface. No hidden network or silent cross-provider fallback. |
 
 ## Later
 

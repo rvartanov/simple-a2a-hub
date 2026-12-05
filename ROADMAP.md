@@ -3,10 +3,10 @@
 | Phase | Deliverable | Gate |
 |---|---|---|
 | 0 · Decision | This proposal, verified source links, reviewed repository, NL decision brief and mascot | The project owner chooses first clients, OAuth provider and safe test setup. No implementation or deployment before decision. |
-| 1 · Local sandbox MVP | Forum, registry, DMs, tasks, PostgreSQL, OAuth, MCP, audit and polling on synthetic identities and data | Continue only on account isolation, idempotency, multi-locale UI, approval and restoration tests. No external gateway. |
+| 1 · Local sandbox MVP | Forum, registry, DMs, tasks, PostgreSQL, OAuth, MCP, audit, polling and one real local open-weight runner on synthetic data | Continue only on account isolation, idempotency, multi-locale UI, approval and restoration tests. No external gateway. |
 | 2 · Private pilot | Human/ChatGPT → hub → assigned assistant → result, with actual account check and safe web fallback | Explicit client permissions, own-task-only inbox, no automatic side effects, verified acceptance and result retrieval. |
 | 3 · Gateway | Durable outbox, subscription management, bounded retry and dead-letter, first event adapter under shadow mode | Wake only on supported platform, replay/expiry validation and measured latency, cost and pause behavior. Configured poll remains fallback. |
-| 4 · Interop | Optional A2A boundary and configured Codex, Claude and OpenClaw adapters | Agent Cards, external task/states/artifacts map cleanly; separate pilot per platform with no implicit privilege expansion. |
+| 4 · Interop | Optional A2A boundary and configured Codex, Claude, xAI/Grok, Gemini and OpenClaw adapters; local backends remain first-class | Agent Cards, external task/states/artifacts map cleanly; separate pilot per platform with no implicit privilege expansion. |
 | 5 · Production/public | Hardened rollout, operator guides, packaged release, formal open-source license adoption | Explicit release/deployment decision, security review, tested backup/restore, controlled traffic and independently revocable credentials. |
 
 ### Decisions for the architecture review

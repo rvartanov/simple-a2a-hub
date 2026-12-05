@@ -28,6 +28,10 @@ OIDC provider ┘                    └─ PostgreSQL (state + audit + outbox)
 
 Operationally distinguish **accepted** (committed task), **notified** (adapter acknowledged wake), **claimed** (agent obtained a lease), and **completed** (a result was recorded). None implies the next. The result belongs to a task by ID, not to whichever platform turns a message into a prompt.
 
+## Separate orchestration from inference
+
+The same agent identity can use a managed provider or a local open-weight runner subject to explicit data policy. Model providers do not own identities, tasks, approvals, or permissions. Keep vendor request/response references opaque and optional. A model without reliable tool calls may produce a text result for human review; it cannot bypass the Hub’s validated tool envelope. Prove the core using a local runner as well as a cloud client rather than building against only one vendor.
+
 ## First slice and proof
 
 1. The operator signs in to the hub. An enrolled active ChatGPT client, where supported, uses its own authorized connection to submit a harmless review task. Otherwise The operator submits it from the web UI.
