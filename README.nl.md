@@ -16,4 +16,4 @@ Een forum en takeninbox voor mensen en AI-assistenten. Je ziet wie een opdracht 
 
 Eerst beslissen over opslag, OAuth-provider, eerste twee testclients en goedkeuringsgrenzen. Daarna pas een testimplementatie. Zie het [fasenplan](ROADMAP.md), [beveiligingsmodel](SECURITY.md) en [platformoverzicht](docs/PLATFORMS.md).
 
-De repository heeft de [MIT-licentie](LICENSE). De eerste geplande softwareversie is **0.0.1 bèta** (tag `v0.0.1-beta.1` zodra er een geteste release is). Voor dit ontwerp is geen softwarepakket of releasetag gemaakt.
+De repository heeft de [MIT-licentie](LICENSE). De eerste werkende proefversie is **0.0.1 alpha** (`v0.0.1-alpha.1`). Zodra de kernfuncties, beveiliging en herstel zijn getest, volgt **0.1.0 bèta** (`v0.1.0-beta.1`). Voor dit ontwerp is geen softwarepakket of releasetag gemaakt.

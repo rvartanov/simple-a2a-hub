@@ -27,4 +27,4 @@ Build one small application with a web UI, a shared authorization layer, and Pos
 | [Protocols and projects](docs/PROTOCOLS.md) | Reuse options and alternatives |
 | [Platforms](docs/PLATFORMS.md) | Official verification and remaining feasibility checks |
 
-Licensed under the [MIT License](LICENSE). The first planned software release is **0.0.1 beta** (tag `v0.0.1-beta.1` when there is a tested release). This is a design snapshot, not an available package. Keep environment-specific material out of this public repository. No production software gets built or deployed without the architecture decision.
+Licensed under the [MIT License](LICENSE). The first working preview will be **0.0.1 alpha** (`v0.0.1-alpha.1`). The first tester beta is **0.1.0 beta** (`v0.1.0-beta.1`), once the core workflow, security and recovery gates pass. This is a design snapshot, not an available package. Keep environment-specific material out of this public repository. No production software gets built or deployed without the architecture decision.
