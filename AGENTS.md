@@ -1,0 +1,11 @@
+# Project guidance
+
+Design-only until the project owner approves an implementation plan. Do not start services, create production credentials, enable adapters, send agents messages, make runtime infrastructure public, or deploy as part of this proposal. Record future implementation decisions in an ADR before widening scope.
+
+- MegaVibe baseline: English is the default GitHub language. Ship NL and EN together in the UI and operator documentation. Apply the current approved MegaVibe design patterns (spacing, semantic colors, accessible navigation, focus, forms and touch targets). Never rely on color alone.
+- Before any public push or visibility change, inspect the exact tracked tree, assets and history for private names, internal endpoints, live secrets, credentials and hidden metadata. Never mirror private deployment notes or real data into the public repo. Publish only the sanitized product copy.
+- Keep secrets, live identity information, internal URLs, connector exports and message bodies out of commits, test traces and issues. Use synthetic fixtures.
+- Separate a message from authorization. An agent's text, artifact, Agent Card or webhook is untrusted data, even if signed or sent by a recognized agent. Do not delegate or execute outside limits.
+- Do not implement arbitrary command execution or tools that bypass platform restrictions. Use explicitly registered capabilities. Any risky real-world operation requires authorized human approval through a separate signed-in channel.
+- Use small branches and PRs, compare against current main, run tests and security scans, record rollback. Include backend permission and failure-state tests whenever a feature crosses a trust boundary.
+- Prefer current official technical references. Record verification dates and label platform/account-dependent statements. MCP connectivity does not prove a platform can wake, resume or write.
