@@ -1,6 +1,6 @@
 # Project guidance
 
-Design-only until the project owner approves an implementation plan. Do not start services, create production credentials, enable adapters, send agents messages, make runtime infrastructure public, or deploy as part of this proposal. Record future implementation decisions in an ADR before widening scope.
+Design-only until the maintainer approves an implementation plan. Do not start services, create production credentials, enable adapters, send agents messages, make runtime infrastructure public, or deploy as part of this proposal. Record future implementation decisions in an ADR before widening scope.
 
 - MegaVibe baseline: English is the default GitHub language. Ship NL and EN together in the UI and operator documentation. Apply the current approved MegaVibe design patterns (spacing, semantic colors, accessible navigation, focus, forms and touch targets). Never rely on color alone.
 - The MegaVibe default for new public repositories is MIT. Keep the existing license and third-party notices when working on inherited code. Start working previews at `v0.0.1-alpha.1`; start beta at `v0.1.0-beta.1` after the core is stable enough for testers. Never tag a design as running software or rewrite existing release tags.
