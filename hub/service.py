@@ -274,11 +274,11 @@ class Hub:
         self, actor: Participant, pid: str, label: str, days: int | None = 90
     ) -> tuple[str, str]:
         """Return (token id, token). The token is shown once and never stored."""
-        target = self._get_participant(pid)
-        self._require(policy.can_administer(actor), "only an administrator issues tokens")
-        if target.role is not Role.MEMBER:
-            # An admin must not be able to mint a key that acts as Robert.
-            self._require(policy.can_set_role(actor), "only a trusted participant does that")
+        self._get_participant(pid)
+        # A token acts as its participant, private chats included. Only a trusted
+        # participant (or the local operator) mints one, so an admin cannot
+        # impersonate anyone.
+        self._require(policy.can_set_role(actor), "only a trusted participant issues tokens")
         label = _clean(label, "label", MAX_NAME)
         if days is not None and not 1 <= days <= 366:
             raise Invalid("days must be between 1 and 366")
@@ -340,7 +340,10 @@ class Hub:
         self._require(policy.can_administer(actor), "only an administrator grants access")
         if not self._domain_exists(domain):
             raise NotFound("no such domain")
-        self._get_participant(pid)
+        target = self._get_participant(pid)
+        if pid == actor.id or target.role is not Role.MEMBER:
+            # An admin must not give itself or another role holder domain rights.
+            self._require(policy.can_set_role(actor), "only a trusted participant does that")
         with self._tx() as c:
             if layer is Layer.NONE:
                 c.execute(
@@ -568,21 +571,25 @@ class Hub:
         return [_message(r) for r in rows]
 
     def set_task_status(self, actor: Participant, mid: str, status: TaskStatus) -> None:
-        row = self.conn.execute("SELECT * FROM message WHERE id = ?", (mid,)).fetchone()
-        if row is None:
-            raise NotFound("no such message")
-        msg = _message(row)
-        conv = self._get_conversation(msg.conversation)
-        self._require(self._can_read(actor, conv), "you cannot read this conversation")
-        if msg.kind is not MessageKind.TASK or msg.assignee is None:
-            raise Invalid("this message is not a task")
-        self._require(
-            policy.can_set_task_status(actor, msg.assignee), "only the assignee sets the status"
-        )
         if status is TaskStatus.OPEN:
             raise Invalid("a task cannot go back to open")
-        if msg.status in (TaskStatus.DONE, TaskStatus.REFUSED):
-            raise Conflict("this task is finished")
         with self._tx() as c:
-            c.execute("UPDATE message SET status = ? WHERE id = ?", (status.value, mid))
+            row = c.execute("SELECT * FROM message WHERE id = ?", (mid,)).fetchone()
+            if row is None:
+                raise NotFound("no such message")
+            msg = _message(row)
+            conv = self._get_conversation(msg.conversation)
+            self._require(self._can_read(actor, conv), "you cannot read this conversation")
+            if msg.kind is not MessageKind.TASK or msg.assignee is None:
+                raise Invalid("this message is not a task")
+            self._require(
+                policy.can_set_task_status(actor, msg.assignee),
+                "only the assignee sets the status",
+            )
+            cur = c.execute(
+                "UPDATE message SET status = ? WHERE id = ? AND status IN ('open', 'accepted')",
+                (status.value, mid),
+            )
+            if cur.rowcount == 0:
+                raise Conflict("this task is finished")
             self._audit(actor, "task.status", mid, status.value)

@@ -99,6 +99,11 @@ BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
 -- Messages are kept forever: no deletes.
 CREATE TRIGGER message_no_delete BEFORE DELETE ON message
 BEGIN SELECT RAISE(ABORT, 'messages are kept'); END;
+-- Only a task's status may change; everything else is fixed once written.
+CREATE TRIGGER message_fixed BEFORE UPDATE OF
+    id, conversation, sender, sender_layer, sender_role, kind, text, reply_to, assignee,
+    created_at ON message
+BEGIN SELECT RAISE(ABORT, 'messages are fixed'); END;
 """,
 }
 

@@ -66,7 +66,7 @@ def _enum(cls: type[Enum], value: Any, what: str) -> Any:
 
 def _layer(value: Any) -> Layer:
     names = {"none": Layer.NONE, "view": Layer.VIEW, "advise": Layer.ADVISE, "manage": Layer.MANAGE}
-    if value not in names:
+    if not isinstance(value, str) or value not in names:
         raise Invalid("layer is one of none, view, advise, manage")
     return names[value]
 
@@ -127,7 +127,7 @@ def _create_participant(hub: Hub, actor: Participant, body: Any, q: Any, a: Any)
 @route("POST", "/participants/{}/tokens")
 def _issue(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
     days = body.get("days", 90)
-    if days is not None and not isinstance(days, int):
+    if days is not None and (not isinstance(days, int) or isinstance(days, bool)):
         raise Invalid("days must be a whole number or null")
     tid, token = hub.issue_token(actor, a[0], _str(body, "label"), days)
     return {"id": tid, "token": token, "note": "shown once; store it in the secrets service"}
@@ -183,7 +183,7 @@ def _invite(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...])
 
 def _int(q: dict[str, list[str]], key: str, default: int) -> int:
     raw = q.get(key, [str(default)])[0]
-    if not raw.isdigit():
+    if not (raw.isascii() and raw.isdigit()) or len(raw) > 15:
         raise Invalid(f"{key} must be a whole number")
     return int(raw)
 
@@ -269,6 +269,9 @@ def make_app(hub_factory: Callable[[], Hub]) -> Callable[[Environ, StartResponse
             return _reply(start, e.status, {"error": e.code, "message": e.message})
         except sqlite3.Error:
             return _reply(start, 500, {"error": "storage"})
+        except Exception:
+            # Never send a traceback; the details stay out of the response.
+            return _reply(start, 500, {"error": "internal"})
 
     return app
 
@@ -283,6 +286,8 @@ def _read_body(environ: Environ) -> dict[str, Any]:
         length = int(environ.get("CONTENT_LENGTH") or 0)
     except ValueError:
         raise Invalid("bad content length") from None
+    if length < 0:
+        raise Invalid("bad content length")
     if length > MAX_BODY:
         raise _TooLarge("request body is too large")
     raw = environ["wsgi.input"].read(length) if length else b""

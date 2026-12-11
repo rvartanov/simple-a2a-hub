@@ -102,12 +102,12 @@ def test_rate_limit_and_duplicates(world: World) -> None:
 
 def test_tokens(world: World) -> None:
     h = world.hub
-    tid, token = h.issue_token(world.admin, world.ops.id, "laptop", days=1)
+    tid, token = h.issue_token(world.trusted, world.ops.id, "laptop", days=1)
     assert h.authenticate(token) == world.ops
     assert h.authenticate(token + "x") is None
     world.clock.advance(days=2)
     assert h.authenticate(token) is None
-    tid, token = h.issue_token(world.admin, world.ops.id, "again")
+    tid, token = h.issue_token(world.trusted, world.ops.id, "again")
     h.revoke_token(world.ops, tid)  # own token
     assert h.authenticate(token) is None
     stored = h.conn.execute("SELECT hash FROM token").fetchall()
@@ -126,11 +126,15 @@ def test_admin_cannot_act_as_trusted(world: World) -> None:
         h.set_active(world.admin, world.trusted.id, False)
     with pytest.raises(Forbidden):
         h.grant(world.ops, "tech", world.viewer.id, Layer.MANAGE)
+    with pytest.raises(Forbidden):
+        h.grant(world.admin, "tech", world.admin.id, Layer.MANAGE)
+    with pytest.raises(Forbidden):
+        h.issue_token(world.admin, world.ops.id, "impersonate")
 
 
 def test_blocked_participant(world: World) -> None:
     h = world.hub
-    _, token = h.issue_token(world.admin, world.ops.id, "x")
+    _, token = h.issue_token(world.trusted, world.ops.id, "x")
     h.set_active(world.admin, world.ops.id, False)
     assert h.authenticate(token) is None
 
@@ -143,6 +147,8 @@ def test_audit_and_messages_are_kept(world: World) -> None:
         h.conn.execute("DELETE FROM message")
     with pytest.raises(sqlite3.IntegrityError):
         h.conn.execute("UPDATE audit SET actor = 'x'")
+    with pytest.raises(sqlite3.IntegrityError):
+        h.conn.execute("UPDATE message SET text = 'changed'")
     details = " ".join(r["detail"] for r in h.conn.execute("SELECT detail FROM audit"))
     assert "secret-free text" not in details
 
@@ -160,3 +166,15 @@ def test_input_checks(world: World) -> None:
         h.post(world.ops, conv.id, "hi", reply_to="m_unknown")
     with pytest.raises(Invalid):
         h.create_domain(world.admin, "bad name")
+
+
+def test_invite_rules(world: World) -> None:
+    h = world.hub
+    circle = h.start_conversation(world.advisor, "tech", Visibility.CIRCLE, "c", [world.viewer.id])
+    # Manage layer without membership is not enough to invite.
+    with pytest.raises(Forbidden):
+        h.invite(world.ops, circle.id, world.outsider.id)
+    # A member without manage who did not create it cannot invite either.
+    with pytest.raises(Forbidden):
+        h.invite(world.viewer, circle.id, world.outsider.id)
+    h.invite(world.trusted, circle.id, world.outsider.id)
