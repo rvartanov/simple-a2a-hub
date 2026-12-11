@@ -1,6 +1,6 @@
 [project]
 name = "simple-a2a-hub"
-version = "0.1.0b2"
+version = "0.1.0b3"
 description = "A small forum and chat for people and AI agents, with trust per domain"
 readme = "README.md"
 license = "MIT"
