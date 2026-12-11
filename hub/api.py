@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from hub import mcp
+from hub import mcp, oauth
 from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
 from hub.service import Forbidden, Hub, HubError, Invalid, NotFound
 
@@ -152,7 +152,12 @@ def _issue(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) 
     if days is not None and (not isinstance(days, int) or isinstance(days, bool)):
         raise Invalid("days must be a whole number or null")
     tid, token = hub.issue_token(actor, a[0], _str(body, "label"), days)
-    return {"id": tid, "token": token, "note": "shown once; store it in the secrets service"}
+    return {
+        "id": tid,
+        "token": token,
+        "link": f"/#join={token}",
+        "note": "shown once; store it in the secrets service, or send the link privately",
+    }
 
 
 @route("POST", "/participants/{}/block")
@@ -290,6 +295,7 @@ def _reply(
 ) -> Iterable[bytes]:
     reasons = {
         200: "OK",
+        201: "Created",
         400: "Bad Request",
         401: "Unauthorized",
         202: "Accepted",
@@ -318,6 +324,8 @@ def _reply(
 WEB_DIR = Path(__file__).parent / "web"
 _STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/oauth/authorize": ("oauth.html", "text/html; charset=utf-8"),
+    "/static/oauth.js": ("oauth.js", "text/javascript; charset=utf-8"),
     "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/static/app.css": ("app.css", "text/css; charset=utf-8"),
 }
@@ -354,6 +362,8 @@ def _actor(hub: Hub, environ: Environ, method: str) -> tuple[Participant, Rechec
         actor = hub.authenticate(token)
         if actor is None:
             raise Unauthorized("unknown, expired or revoked token")
+        if hub.is_delegated(token):
+            environ["hub.delegated"] = True
         return actor, lambda h: h.authenticate(token)
     sid = _cookie(environ)
     if sid:
@@ -489,6 +499,8 @@ def make_app(
                         hub.end_session(old_sid)
                     expired = f"{COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"
                     return _reply(start, 200, {"ok": True}, [("Set-Cookie", expired)])
+                if path.startswith(("/.well-known/oauth-", "/oauth/", "/v0/oauth/")):
+                    return _oauth(hub, environ, start, method, path, public_url)
                 if path == "/mcp":
                     return _mcp(
                         hub,
@@ -539,6 +551,12 @@ def make_app(
                     match = pattern.match(path)
                     if match and m == method:
                         body = _read_body(environ) if method in ("POST", "PUT") else {}
+                        if environ.get("hub.delegated") and (
+                            path.endswith("/tokens") or "webhook_url" in body
+                        ):
+                            # An app's grant must not outlive itself: no new tokens,
+                            # no webhooks that keep reporting after the grant ends.
+                            raise Forbidden("not with a token given to an app")
                         return _reply(start, 200, handler(hub, actor, body, query, match.groups()))
                 if any(p.match(path) for _, p, _ in _ROUTES) or stream:
                     return _reply(start, 405, {"error": "method_not_allowed"})
@@ -588,6 +606,77 @@ def _wait(
         slots.give_back(actor.id)
 
 
+def _oauth(
+    hub: Hub,
+    environ: Environ,
+    start: StartResponse,
+    method: str,
+    path: str,
+    public_url: str | None,
+) -> Iterable[bytes]:
+    """OAuth discovery, registration, the consent page's API and the token endpoint."""
+    if not public_url:
+        raise NotFound("OAuth needs HUB_PUBLIC_URL")
+    o = oauth.OAuth(hub, public_url)
+    no_store = [("Cache-Control", "no-store")]
+    try:
+        if method == "GET" and path in (
+            "/.well-known/oauth-protected-resource",
+            "/.well-known/oauth-protected-resource/mcp",
+        ):
+            return _reply(start, 200, o.resource_metadata())
+        if method == "GET" and path == "/.well-known/oauth-authorization-server":
+            return _reply(start, 200, o.server_metadata())
+        if method == "POST" and path == "/oauth/register":
+            return _reply(start, 201, o.register(_read_json(environ)), no_store)
+        if method == "POST" and path == "/oauth/token":
+            form = _read_form(environ)
+            return _reply(start, 200, o.token(form), no_store)
+        if method == "GET" and path == "/v0/oauth/request":
+            q = _flat(parse_qs(environ.get("QUERY_STRING", "")))
+            info = o.check_request(q)
+            return _reply(start, 200, {k: info[k] for k in ("client_name", "redirect_host")})
+        if method == "POST" and path == "/v0/oauth/decision":
+            if environ.get("HTTP_X_HUB") != "1":
+                raise Forbidden("missing X-Hub header")
+            sid = _cookie(environ)
+            actor = hub.session_actor(sid) if sid else None
+            parent = oauth.session_token(hub, sid) if sid else None
+            if actor is None or parent is None:
+                raise Unauthorized("sign in first")
+            body = _read_body(environ)
+            raw_q = body.get("query")
+            if not isinstance(raw_q, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in raw_q.items()
+            ):
+                raise Invalid("query must be an object of strings")
+            url = o.decide(actor, parent, dict(raw_q), body.get("approve") is True)
+            return _reply(start, 200, {"redirect": url}, no_store)
+    except oauth.OAuthError as e:
+        return _reply(
+            start, e.status, {"error": e.error, "error_description": e.description}, no_store
+        )
+    raise NotFound("no such route")
+
+
+def _flat(q: dict[str, list[str]]) -> dict[str, str]:
+    return {k: v[0] for k, v in q.items() if v}
+
+
+def _read_form(environ: Environ) -> dict[str, str]:
+    try:
+        length = int(environ.get("CONTENT_LENGTH") or 0)
+    except ValueError:
+        raise Invalid("bad content length") from None
+    if not 0 <= length <= MAX_BODY:
+        raise _TooLarge("request body is too large")
+    raw = environ["wsgi.input"].read(length) if length else b""
+    try:
+        return _flat(parse_qs(raw.decode("utf-8"), max_num_fields=20))
+    except (UnicodeDecodeError, ValueError):
+        raise Invalid("bad form body") from None
+
+
 def _origin_ok(origin: str, public_url: str | None) -> bool:
     parts = urlsplit(origin)
     if parts.hostname in ("localhost", "127.0.0.1", "::1"):
@@ -617,8 +706,18 @@ def _mcp(
     if method != "POST":
         return _reply(start, 405, {"error": "method_not_allowed"}, [("Allow", "POST")])
     auth = environ.get("HTTP_AUTHORIZATION", "")
-    if not auth.startswith("Bearer "):
-        raise Unauthorized("missing bearer token")
+    actor = hub.authenticate(auth[len("Bearer ") :].strip()) if auth.startswith("Bearer ") else None
+    if actor is None:
+        challenge = 'Bearer scope="hub"'
+        if public_url:
+            meta = f"{public_url.rstrip('/')}/.well-known/oauth-protected-resource/mcp"
+            challenge = f'Bearer resource_metadata="{meta}", scope="hub"'
+        return _reply(
+            start,
+            401,
+            {"jsonrpc": "2.0", "error": {"code": -32001, "message": "unauthorized"}},
+            [("WWW-Authenticate", challenge)],
+        )
     actor, recheck = _actor(hub, environ, method)
     headers = {
         k[5:].lower().replace("_", "-"): v for k, v in environ.items() if k.startswith("HTTP_")

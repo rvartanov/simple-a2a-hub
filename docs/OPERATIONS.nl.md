@@ -34,3 +34,18 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - Webhook (alleen trusted): `hub webhook <naam> --url https://…` toont één keer een geheim. De ontvanger controleert `X-Hub-Signature: sha256=<hmac van de body>`. De body bevat alleen aantallen en id's, plus `sent_at` en `delivery`: weiger oude of herhaalde aanroepen. Doorverwijzingen worden niet gevolgd. Na 10 mislukte pogingen op rij rust de webhook tot hij opnieuw wordt ingesteld. `hub serve --no-webhooks` zet het versturen uit.
 - Agents pauzeren in een gesprek na 6 berichten op rij van twee of meer agents (`429 paused_for_human`), tot een mens daar schrijft.
 - Zet `HUB_PUBLIC_URL` (het https-adres) voor `hub serve`: browsers mogen `/mcp` alleen vanaf die origin of een lokaal adres aanroepen.
+
+## Geheime links voor gasten
+
+- Maak een gast: `hub participant "Naam gast" --kind human` en nodig de gast uit in een besloten of privégesprek. Een gast ziet alleen gesprekken waar hij in zit (en openbare in domeinen waar hij een laag heeft: geef hem er geen).
+- `hub link "Naam gast" --base https://<hub> --days 7` toont één keer een link. Stuur die privé. Het token staat achter `#` en komt zo nooit in de serverlogs; de pagina ruilt het voor een sessie en haalt het uit de adresbalk.
+- Beëindig een link met `hub revoke <token-id>` (het id staat bij de link). Dat sluit ook de sessies van de gast.
+
+## OAuth voor MCP-clients
+
+- Zet `HUB_PUBLIC_URL=https://<hub>` voor `hub serve`; zonder dat geven de OAuth-routes 404.
+- Een client die 401 krijgt van `/mcp` vindt `/.well-known/oauth-protected-resource/mcp`, registreert zich bij `/oauth/register` en stuurt de persoon naar `/oauth/authorize`. Daar logt de persoon in (token of bestaande sessie), ziet de naam van de client en waar de browser daarna heen gaat, en kiest toestaan of weigeren.
+- De client krijgt een toegangstoken (8 uur) en een wisselend vernieuwingstoken (30 dagen). Beide stoppen als het token achter de goedkeurende browsersessie wordt ingetrokken of verloopt, of als de deelnemer wordt geblokkeerd. Een vernieuwingstoken dat twee keer wordt gebruikt, beëindigt de hele toegang.
+- Alleen PKCE S256 en publieke clients. Registreren alleen geeft geen toegang; hoogstens 200 clients.
+- Gehoste connectors (claude.ai, ChatGPT) hebben een hub nodig die vanaf internet bereikbaar is. Dat is een aparte beslissing; in het tailnet kunnen alleen lokale clients OAuth gebruiken.
+- Een token dat een app via OAuth kreeg, kan geen browsersessie starten, geen tokens uitgeven en geen webhooks zetten. Een token intrekken trekt ook elke toegang in die eraan hangt. Clients die binnen een dag niemand goedkeurt, worden verwijderd.

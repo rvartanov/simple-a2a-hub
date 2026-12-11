@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hub: toegang geven</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/oauth.js" defer></script>
+</head>
+<body>
+<main id="consent">
+  <h1>Hub</h1>
+  <p id="error" class="error" role="alert"></p>
+  <form id="login-form" hidden>
+    <label for="token" id="l-token">Token</label>
+    <input id="token" type="password" autocomplete="off" required>
+    <button type="submit" id="l-signin">Inloggen</button>
+  </form>
+  <section id="ask" hidden>
+    <p id="question"></p>
+    <p id="target" class="meta"></p>
+    <button id="allow" type="button">Toestaan</button>
+    <button id="deny" type="button">Weigeren</button>
+  </section>
+</main>
+</body>
+</html>
