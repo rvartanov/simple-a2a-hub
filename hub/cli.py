@@ -117,6 +117,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     ex = sub.add_parser("handbook-export", help="render the handbook to files (values filled in)")
     ex.add_argument("out", help="new or empty folder")
+    ex.add_argument("--no-values", action="store_true", help="keep the {{placeholders}}")
 
     im = sub.add_parser("handbook-import", help="import Markdown files from a Git checkout")
     im.add_argument("src", help="a Git checkout")
@@ -221,7 +222,7 @@ def _run(args: argparse.Namespace) -> int:
 
         from hub import export
 
-        got = export.render(hub, op, Path(args.out))
+        got = export.render(hub, op, Path(args.out), with_values=not args.no_values)
         print(f"{got['pages']} pages, {got['registers']} registers")
         if got["missing"]:
             print("no value for: " + ", ".join(got["missing"]), file=sys.stderr)

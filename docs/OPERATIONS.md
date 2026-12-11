@@ -77,3 +77,5 @@ Registers are typed lists next to the pages: `components` (what the estate is ma
 ## Values and the rendered copy
 
 Pages hold `{{placeholders}}`; the real text (host names and the like, never secrets) is in the values list: `GET|PUT /v0/handbook/values`, admin and trusted only. `hub handbook-export DIR` renders the current handbook into a new or empty folder with the values filled in: every page as `path.md`, every register as `registers/NAME.md` and `.json`, and `hub-log.md`. Missing values are listed on stderr. A sync script copies that folder to where read-only agent accounts read it.
+
+A nightly read-only Git copy: `HUB_DB=... HB_GIT=<working tree> scripts/handbook-git-export.sh`. It keeps the placeholders (values never leave the hub), commits only when something changed and pushes when the tree has a remote. The copy is for reading and history; changes are made in the hub.

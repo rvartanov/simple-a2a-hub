@@ -81,13 +81,19 @@ def _cell(v: Any) -> str:
     return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
 
 
-def render(hub: Hub, actor: Participant, out: Path) -> dict[str, Any]:
-    """Write every current page and register into ``out`` (new or empty)."""
+def render(hub: Hub, actor: Participant, out: Path, with_values: bool = True) -> dict[str, Any]:
+    """Write every current page and register into ``out`` (new or empty).
+
+    Without values the placeholders stay, for a copy kept outside the machine."""
     hub._require(_may_see_values(actor), "only admin and trusted export the handbook")
     if out.exists() and any(out.iterdir()):
         raise Invalid(f"{out} is not empty")
     out.mkdir(parents=True, exist_ok=True)
-    values = {r["key"]: r["value"] for r in hub.conn.execute("SELECT key, value FROM hb_value")}
+    values = (
+        {r["key"]: r["value"] for r in hub.conn.execute("SELECT key, value FROM hb_value")}
+        if with_values
+        else {}
+    )
     names = {r["id"]: r["name"] for r in hub.conn.execute("SELECT id, name FROM participant")}
     missing: set[str] = set()
     pages = hub.conn.execute(
@@ -140,4 +146,8 @@ def render(hub: Hub, actor: Participant, out: Path) -> dict[str, Any]:
         for x in log
     ]
     _write(out / "hub-log.md", fill("\n".join(lines) + "\n", values, missing))
-    return {"pages": len(pages), "registers": len(regs), "missing": sorted(missing)}
+    return {
+        "pages": len(pages),
+        "registers": len(regs),
+        "missing": sorted(missing) if with_values else [],
+    }

@@ -61,3 +61,10 @@ def test_cli(world: World, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -
     assert main(["--db", str(world.db), "handbook-export", str(tmp_path / "x")]) == 0
     out = capsys.readouterr()
     assert "1 pages" in out.out and "nope" in out.err
+
+
+def test_render_without_values(world: World, tmp_path: Path) -> None:
+    export.set_value(world.hub, world.admin, "host", "box-one")
+    hb.write(world.hub, world.admin, "readme", "# R\n\n{{host}}\n", 0)
+    got = export.render(world.hub, world.admin, tmp_path / "o", with_values=False)
+    assert got["missing"] == [] and "{{host}}" in (tmp_path / "o/readme.md").read_text()
