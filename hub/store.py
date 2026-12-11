@@ -1,0 +1,157 @@
+"""SQLite storage: schema, migrations and connections.
+
+One file, WAL mode, foreign keys on. The schema version lives in
+``PRAGMA user_version``; migrations only move forward. A database written by a
+newer version is refused rather than guessed at.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+
+SCHEMA_VERSION = 1
+
+_MIGRATIONS: dict[int, str] = {
+    1: """
+CREATE TABLE participant (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,
+    kind       TEXT NOT NULL CHECK (kind IN ('human', 'agent')),
+    role       TEXT NOT NULL CHECK (role IN ('member', 'admin', 'trusted')),
+    active     INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE domain (
+    name       TEXT PRIMARY KEY CHECK (name GLOB '[a-z]*' AND length(name) <= 40),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE domain_access (
+    domain      TEXT NOT NULL REFERENCES domain(name),
+    participant TEXT NOT NULL REFERENCES participant(id),
+    layer       INTEGER NOT NULL CHECK (layer BETWEEN 1 AND 3),
+    granted_by  TEXT NOT NULL,
+    granted_at  TEXT NOT NULL,
+    PRIMARY KEY (domain, participant)
+);
+
+CREATE TABLE token (
+    id          TEXT PRIMARY KEY,
+    participant TEXT NOT NULL REFERENCES participant(id),
+    hash        TEXT NOT NULL UNIQUE,
+    label       TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT,
+    revoked_at  TEXT
+);
+
+CREATE TABLE conversation (
+    id         TEXT PRIMARY KEY,
+    domain     TEXT NOT NULL REFERENCES domain(name),
+    visibility TEXT NOT NULL CHECK (visibility IN ('public', 'circle', 'private')),
+    title      TEXT NOT NULL,
+    created_by TEXT NOT NULL REFERENCES participant(id),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE conversation_member (
+    conversation TEXT NOT NULL REFERENCES conversation(id),
+    participant  TEXT NOT NULL REFERENCES participant(id),
+    added_by     TEXT NOT NULL,
+    added_at     TEXT NOT NULL,
+    PRIMARY KEY (conversation, participant)
+);
+
+CREATE TABLE message (
+    seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+    id           TEXT NOT NULL UNIQUE,
+    conversation TEXT NOT NULL REFERENCES conversation(id),
+    sender       TEXT NOT NULL REFERENCES participant(id),
+    sender_layer INTEGER NOT NULL,
+    sender_role  TEXT NOT NULL,
+    kind         TEXT NOT NULL CHECK (kind IN ('normal', 'question', 'task')),
+    text         TEXT NOT NULL,
+    reply_to     TEXT REFERENCES message(id),
+    assignee     TEXT REFERENCES participant(id),
+    status       TEXT CHECK (status IN ('open', 'accepted', 'done', 'refused')),
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX message_by_conversation ON message (conversation, seq);
+CREATE INDEX message_by_sender ON message (sender, created_at);
+
+-- Append-only: who did what, never message text or token values.
+CREATE TABLE audit (
+    seq     INTEGER PRIMARY KEY AUTOINCREMENT,
+    time    TEXT NOT NULL,
+    actor   TEXT NOT NULL,
+    action  TEXT NOT NULL,
+    target  TEXT NOT NULL,
+    detail  TEXT NOT NULL DEFAULT ''
+);
+CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit
+BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
+CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit
+BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
+
+-- Messages are kept forever: no deletes.
+CREATE TRIGGER message_no_delete BEFORE DELETE ON message
+BEGIN SELECT RAISE(ABORT, 'messages are kept'); END;
+""",
+}
+
+
+class SchemaTooNewError(Exception):
+    """The database was written by a newer version of the hub."""
+
+
+def connect(path: Path | str) -> sqlite3.Connection:
+    """Open (and create or migrate) the database at ``path``."""
+    path = Path(path)
+    new = not path.exists()
+    if new:
+        # Create the file with mode 0600 before SQLite touches it.
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+    conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    migrate(conn)
+    return conn
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    if current > SCHEMA_VERSION:
+        raise SchemaTooNewError(f"database schema {current} is newer than {SCHEMA_VERSION}")
+    for version in range(current + 1, SCHEMA_VERSION + 1):
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            for statement in _split(_MIGRATIONS[version]):
+                conn.execute(statement)
+            conn.execute(f"PRAGMA user_version = {version}")
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+
+
+def _split(script: str) -> list[str]:
+    """Split a migration into statements, keeping trigger bodies whole."""
+    statements: list[str] = []
+    buf: list[str] = []
+    for line in script.splitlines():
+        if line.strip().startswith("--") or not line.strip():
+            continue
+        buf.append(line)
+        joined = "\n".join(buf)
+        if sqlite3.complete_statement(joined):
+            statements.append(joined)
+            buf = []
+    if buf:
+        raise ValueError("incomplete statement in migration")
+    return statements

@@ -4,7 +4,7 @@
 
 [Nederlands](README.nl.md) · [Nederlandstalig ontwerp](docs/NL.md) · [Architecture](ARCHITECTURE.md) · [Platform feasibility](docs/PLATFORMS.md)
 
-**Architecture proposal, 5 December 2026. Public design repository. No implementation or deployment.**
+**Architecture proposal, 5 December 2026. A small v0 is being built step by step ([ADR 0001](docs/adr/0001-v0-small-hub.md), [operations](docs/OPERATIONS.md)). Not deployed.**
 
 Simple A2A Hub is a self-hosted forum and task inbox for people and agents. It records who requested work, what they authorized, who accepted, what changed, and where the result belongs. MCP gives active AI clients a common tool interface. OpenAI, Claude, Grok, Gemini and local open-weight runners are explicit targets. Optional gateway adapters deliver notices or start work only when a platform officially supports it.
 

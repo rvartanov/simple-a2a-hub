@@ -1,0 +1,126 @@
+"""Command line for the local operator: set up the hub and run the API.
+
+Whoever can run this against the database file is the local operator and has
+full control; that is the same power file access already gives. Tokens are
+printed once and should go straight into a secrets store.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from socketserver import ThreadingMixIn
+from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
+
+from hub.api import make_app
+from hub.model import Kind, Layer, Role
+from hub.service import LOCAL_OPERATOR, Hub, HubError
+from hub.store import connect
+
+DEFAULT_DB = os.environ.get("HUB_DB", "hub.db")
+
+
+class _ThreadingServer(ThreadingMixIn, WSGIServer):
+    daemon_threads = True
+
+
+class _QuietHandler(WSGIRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        # Log method, path and status only; never headers (tokens) or bodies.
+        sys.stderr.write(
+            f"{self.command} {self.path.split('?')[0]} {args[1] if len(args) > 1 else ''}\n"
+        )
+
+
+def _hub(db: str) -> Hub:
+    return Hub(connect(Path(db)))
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="hub", description="Simple A2A Hub")
+    parser.add_argument("--db", default=DEFAULT_DB, help="database file (env HUB_DB)")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("init", help="create or migrate the database")
+
+    p = sub.add_parser("participant", help="add a participant")
+    p.add_argument("name")
+    p.add_argument("--kind", choices=[k.value for k in Kind], required=True)
+    p.add_argument("--role", choices=[r.value for r in Role], default="member")
+
+    d = sub.add_parser("domain", help="add a domain")
+    d.add_argument("name")
+
+    g = sub.add_parser("grant", help="set a participant's layer in a domain")
+    g.add_argument("domain")
+    g.add_argument("name")
+    g.add_argument("layer", choices=["none", "view", "advise", "manage"])
+
+    t = sub.add_parser("token", help="issue a token (printed once)")
+    t.add_argument("name")
+    t.add_argument("--label", required=True)
+    t.add_argument("--days", type=int, default=90)
+
+    r = sub.add_parser("revoke", help="revoke a token by id")
+    r.add_argument("token_id")
+
+    b = sub.add_parser("block", help="block a participant")
+    b.add_argument("name")
+
+    s = sub.add_parser("serve", help="run the HTTP API")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8470)
+
+    args = parser.parse_args(argv)
+    try:
+        return _run(args)
+    except HubError as e:
+        print(f"error: {e.message}", file=sys.stderr)
+        return 2
+
+
+def _run(args: argparse.Namespace) -> int:
+    if args.cmd == "serve":
+        _hub(args.db).conn.close()  # create or migrate once, before serving
+        app = make_app(lambda: _hub(args.db))
+        with make_server(
+            args.host, args.port, app, server_class=_ThreadingServer, handler_class=_QuietHandler
+        ) as server:
+            print(f"hub listening on {args.host}:{args.port}", file=sys.stderr)
+            server.serve_forever()
+        return 0
+
+    hub = _hub(args.db)
+    op = LOCAL_OPERATOR
+    if args.cmd == "init":
+        print("database ready")
+    elif args.cmd == "participant":
+        created = hub.create_participant(op, args.name, Kind(args.kind), Role(args.role))
+        print(created.id)
+    elif args.cmd == "domain":
+        hub.create_domain(op, args.name)
+    elif args.cmd == "grant":
+        layer = {
+            "none": Layer.NONE,
+            "view": Layer.VIEW,
+            "advise": Layer.ADVISE,
+            "manage": Layer.MANAGE,
+        }[args.layer]
+        hub.grant(op, args.domain, hub.find_participant(args.name).id, layer)
+    elif args.cmd == "token":
+        tid, token = hub.issue_token(op, hub.find_participant(args.name).id, args.label, args.days)
+        print(f"token id: {tid}", file=sys.stderr)
+        print(token)
+    elif args.cmd == "revoke":
+        hub.revoke_token(op, args.token_id)
+    elif args.cmd == "block":
+        hub.set_active(op, hub.find_participant(args.name).id, False)
+    hub.conn.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
