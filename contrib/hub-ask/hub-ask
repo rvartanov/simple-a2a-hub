@@ -39,11 +39,17 @@ def call(base: str, token: str, method: str, path: str, body: object | None = No
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("question")
-    ap.add_argument("--source", help="link to where the question comes from")
+    ap.add_argument(
+        "--source",
+        required=True,
+        help="deep link to the thing itself: the design, PR, document or form (not a chat screen)",
+    )
     ap.add_argument("--to", default="Robert", help="participant name (default Robert)")
     ap.add_argument("--title", help="conversation title (default 'Vragen voor <to>')")
     ap.add_argument("--domain", default="techniek")
     a = ap.parse_args()
+    if not a.source.startswith("https://") or "/code/project/" in a.source:
+        sys.exit("hub-ask: --source must be an https link to the item itself, not a project chat")
     base = os.environ.get("HUB_URL", "http://127.0.0.1:8470").rstrip("/")
     tfile = Path(os.environ.get("HUB_TOKEN_FILE", "~/.config/hub/one.token")).expanduser()
     token = tfile.read_text().strip()
@@ -66,7 +72,7 @@ def main() -> None:
             {"domain": a.domain, "visibility": "private", "title": title, "members": [to]},
         )
         conv = made["id"]  # type: ignore[index]
-    text = a.question + (f"\n\nBron: {a.source}" if a.source else "")
+    text = f"{a.question}\n\nBekijk: {a.source}"
     msg = call(
         base,
         token,

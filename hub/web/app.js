@@ -184,6 +184,23 @@ function layerWord(m) {
   return t(LAYERS[m.sender_layer] || "none");
 }
 
+// Message text with its web addresses as real links (built as DOM nodes, never as HTML).
+function linkified(text) {
+  const p = el("p", null, "text");
+  let last = 0;
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g)) {
+    p.append(text.slice(last, m.index));
+    const a = el("a", m[0]);
+    a.href = m[0];
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    p.append(a);
+    last = m.index + m[0].length;
+  }
+  p.append(text.slice(last));
+  return p;
+}
+
 function renderMessage(m) {
   const li = el("li");
   li.append(avatar(m.sender));
@@ -203,7 +220,7 @@ function renderMessage(m) {
   } else if (m.kind === "question") {
     body.append(el("div", t("question"), "meta"));
   }
-  body.append(el("p", m.text, "text"));
+  body.append(linkified(m.text));
   if (m.kind === "task" && m.assignee === state.me.id && ["open", "accepted"].includes(m.status)) {
     const row = el("div", null, "row");
     const choices = m.status === "open" ? ["accepted", "done", "refused"] : ["done", "refused"];
