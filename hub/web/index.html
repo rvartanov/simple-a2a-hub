@@ -94,8 +94,10 @@
     </nav>
     <section class="conv" id="hb" aria-labelledby="hb-title" hidden>
       <button id="hb-back" class="ds-btn back" type="button" data-t="back">Terug</button>
-      <h2 id="hb-title" data-t="handbook">Handboek</h2>
+      <p id="hb-crumbs" class="hb-crumbs"></p>
+      <h2 id="hb-title" class="hb-title" data-t="handbook">Handboek</h2>
       <p id="hb-meta" class="meta"></p>
+      <p id="hb-reason" class="hb-reason" hidden></p>
       <div id="hb-actions" class="row" hidden>
         <button id="hb-edit" class="ds-btn" type="button" data-t="edit">Bewerken</button>
         <button id="hb-history" class="ds-btn" type="button" data-t="history">Geschiedenis</button>
@@ -106,7 +108,13 @@
         <button id="hb-restore" class="ds-btn" type="button" data-t="restore" hidden>Deze versie terugzetten</button>
       </div>
       <ol id="hb-versions" class="list" hidden></ol>
-      <article id="hb-body" class="ds-prose hb-body"></article>
+      <div class="hb-page">
+        <article id="hb-body" class="ds-prose hb-body"></article>
+        <nav id="hb-toc" class="hb-toc" aria-labelledby="hb-toc-title" hidden>
+          <p id="hb-toc-title" class="hb-toc-title" data-t="onthispage">Op deze pagina</p>
+          <ol id="hb-toc-list"></ol>
+        </nav>
+      </div>
       <form id="hb-form" class="stack" hidden>
         <label class="ds-label" for="hb-path" data-t="path">Pad</label>
         <input class="ds-input" id="hb-path" maxlength="200" required pattern="[a-z0-9][a-z0-9\-]*(/[a-z0-9][a-z0-9\-]*)*">
