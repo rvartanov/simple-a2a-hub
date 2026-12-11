@@ -893,6 +893,7 @@ def make_app(
     slots = _StreamSlots(streams_per_participant, streams_total)
     failures = _Throttle(failed_auth_limit, 600.0)
     registrations = _Throttle(registrations_per_hour, 3600.0)
+    challenges = _Throttle(30, 600.0)  # passkey sign-in challenges per address
     guarded = (
         "/v0/session",
         "/v0/session/passkey",
@@ -917,6 +918,10 @@ def make_app(
                     start, 429, {"error": "too_many_registrations"}, [("Retry-After", "3600")]
                 )
             registrations.add(who)
+        if path == "/v0/session/passkey/options" and environ.get("REQUEST_METHOD") == "POST":
+            if challenges.blocked(who):
+                return _reply(start, 429, {"error": "too_many_attempts"}, [("Retry-After", "600")])
+            challenges.add(who)
 
         def watch(status: str, headers: list[tuple[str, str]], *rest: Any) -> Any:
             code = status[:3]

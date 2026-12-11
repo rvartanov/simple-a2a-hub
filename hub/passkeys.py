@@ -56,6 +56,7 @@ CHALLENGE_MINUTES = 5
 NAME_MAX = 60
 MAX_PER_PERSON = 10
 CREDENTIAL_MAX = 20_000  # a real answer is a few kB
+OPEN_CHALLENGES_MAX = 1000  # unanswered challenges at once, for everyone together
 ALGORITHMS = [
     COSEAlgorithmIdentifier.ECDSA_SHA_256,
     COSEAlgorithmIdentifier.EDDSA,
@@ -96,6 +97,9 @@ def _new_challenge(hub: Hub, purpose: str, pid: str | None, binding: str | None)
     challenge = secrets.token_bytes(32)
     with hub._tx() as c:
         c.execute("DELETE FROM passkey_challenge WHERE expires_at < ?", (_now(hub.clock),))
+        (open_now,) = c.execute("SELECT COUNT(*) FROM passkey_challenge").fetchone()
+        if open_now >= OPEN_CHALLENGES_MAX:
+            raise Invalid("too many passkey requests at once; try again in a few minutes")
         c.execute(
             "INSERT INTO passkey_challenge (hash, purpose, participant, binding, expires_at)"
             " VALUES (?, ?, ?, ?, ?)",
@@ -208,6 +212,11 @@ def register(
     with hub._tx() as c:
         if c.execute("SELECT 1 FROM passkey WHERE credential_id = ?", (cred_id,)).fetchone():
             raise Invalid("this passkey is already added")
+        (count,) = c.execute(
+            "SELECT COUNT(*) FROM passkey WHERE participant = ?", (actor.id,)
+        ).fetchone()
+        if count >= MAX_PER_PERSON:
+            raise Invalid(f"at most {MAX_PER_PERSON} passkeys per person")
         # The passkey's own token: a secret nobody ever sees, only its hash.
         c.execute(
             "INSERT INTO token (id, participant, hash, label, created_at, expires_at)"
@@ -271,10 +280,14 @@ def login(
     if handle is not None and handle != row["participant"].encode():
         raise PasskeyFailed
     with hub._tx() as c:
-        c.execute(
-            "UPDATE passkey SET sign_count = ?, last_used_at = ? WHERE id = ?",
-            (checked.new_sign_count, _now(hub.clock), row["id"]),
-        )
+        # Only if nobody signed in with this passkey meanwhile: the counter we
+        # checked against must still be the stored one (clone detection).
+        moved = c.execute(
+            "UPDATE passkey SET sign_count = ?, last_used_at = ? WHERE id = ? AND sign_count = ?",
+            (checked.new_sign_count, _now(hub.clock), row["id"], row["sign_count"]),
+        ).rowcount
+    if moved != 1:
+        raise PasskeyFailed
     sid, actor = hub.start_session_for_token(row["token"])
     return sid, actor
 

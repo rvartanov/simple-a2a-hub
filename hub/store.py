@@ -398,6 +398,7 @@ CREATE TABLE passkey_challenge (
     binding     TEXT,
     expires_at  TEXT NOT NULL
 );
+CREATE INDEX passkey_challenge_expires ON passkey_challenge (expires_at);
 """,
 }
 
