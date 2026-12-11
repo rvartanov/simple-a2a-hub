@@ -1,11 +1,11 @@
 // Hub web client. Plain JavaScript, no dependencies. All text from the server
 // is placed with textContent, never as HTML.
 "use strict";
-import { formatDateTime } from "/static/ds/i18n.js";
+import { formatDateTime, formatDay } from "/static/ds/i18n.js";
 
 const T = {
   nl: {
-    skip: "Naar berichten", back: "Terug", token: "Token", signin: "Inloggen", signout: "Uitloggen",
+    skip: "Naar berichten", back: "Terug", people: "Deelnemers", "pf-domains": "Domeinen", "pf-about": "Over", "pf-contact": "Bereikbaar", "pf-about-edit": "Wie ben je en wat doe je?", "pf-contact-edit": "Hoe en wanneer ben je bereikbaar?", save: "Opslaan", edit: "Bewerken", saved: "Opgeslagen.", human: "mens", agent: "agent", since: "lid sinds", lastmsg: "laatste bericht", blocked: "geblokkeerd", nodomains: "Geen domeinen.", token: "Token", signin: "Inloggen", signout: "Uitloggen",
     conversations: "Gesprekken", newconv: "Nieuw gesprek", domain: "Domein", visibility: "Soort",
     public: "Openbaar", circle: "Besloten kring", private: "Privé", title: "Titel",
     members: "Deelnemers", start: "Starten", pick: "Kies een gesprek", invite: "Uitnodigen",
@@ -20,7 +20,7 @@ const T = {
     https: "Inloggen werkt alleen via HTTPS.",
   },
   en: {
-    skip: "Skip to messages", back: "Back", token: "Token", signin: "Sign in", signout: "Sign out",
+    skip: "Skip to messages", back: "Back", people: "Participants", "pf-domains": "Domains", "pf-about": "About", "pf-contact": "How to reach", "pf-about-edit": "Who are you and what do you do?", "pf-contact-edit": "How and when can people reach you?", save: "Save", edit: "Edit", saved: "Saved.", human: "human", agent: "agent", since: "member since", lastmsg: "last message", blocked: "blocked", nodomains: "No domains.", token: "Token", signin: "Sign in", signout: "Sign out",
     conversations: "Conversations", newconv: "New conversation", domain: "Domain",
     visibility: "Kind", public: "Public", circle: "Closed circle", private: "Private",
     title: "Title", members: "Participants", start: "Start", pick: "Pick a conversation",
@@ -38,7 +38,7 @@ const T = {
 const LAYERS = ["none", "view", "advise", "manage"];
 
 let lang = localStorage.getItem("hub-lang") || (navigator.language.startsWith("nl") ? "nl" : "en");
-const state = { me: null, people: new Map(), convs: [], current: null, unread: new Map(), lastSeq: 0, shown: new Set(), source: null };
+const state = { profile: null, me: null, people: new Map(), convs: [], current: null, unread: new Map(), lastSeq: 0, shown: new Set(), source: null };
 const $ = (id) => document.getElementById(id);
 const t = (key) => (T[lang] && T[lang][key]) || key;
 
@@ -53,7 +53,7 @@ function applyLang() {
   document.documentElement.lang = lang;
   $("lang").textContent = lang === "nl" ? "EN" : "NL";
   document.querySelectorAll("[data-t]").forEach((n) => { n.textContent = t(n.dataset.t); });
-  if (state.me) { renderMe(); renderNav(); if (state.current) openConv(state.current.id); }
+  if (state.me) { renderMe(); renderNav(); renderPeople(); if (state.current) openConv(state.current.id); if (state.profile) openProfile(state.profile); }
 }
 
 async function api(method, path, body) {
@@ -111,6 +111,66 @@ function renderNav() {
   }
 }
 
+function renderPeople() {
+  const list = $("people");
+  list.replaceChildren();
+  for (const p of state.people.values()) {
+    if (!p.active) continue;
+    const li = el("li");
+    const b = el("button");
+    b.type = "button";
+    b.append(avatar(p.id), el("span", p.name, "grow"));
+    if (state.profile === p.id) b.setAttribute("aria-current", "true");
+    b.addEventListener("click", () => openProfile(p.id));
+    li.append(b);
+    list.append(li);
+  }
+}
+
+function canEdit(p) {
+  const me = state.me;
+  if (p.id === me.id || me.role === "trusted") return true;
+  return me.role === "admin" && p.role === "member";
+}
+
+async function openProfile(id) {
+  const p = await api("GET", `/v0/participants/${encodeURIComponent(id)}`);
+  state.profile = id;
+  state.current = null;
+  $("conv").hidden = true;
+  $("profile").hidden = false;
+  $("layout").classList.add("open");
+  $("pf-avatar").replaceChildren(avatar(p.id, true));
+  $("pf-name").textContent = p.name;
+  const bits = [t(p.kind), t(p.role), `${t("since")} ${formatDay(p.created_at)}`];
+  if (p.last_message_at) bits.push(`${t("lastmsg")} ${formatDateTime(p.last_message_at)}`);
+  if (!p.active) bits.push(t("blocked"));
+  $("pf-meta").textContent = bits.join(" · ");
+  const doms = $("pf-domains");
+  doms.replaceChildren();
+  if (!p.domains.length) doms.append(el("li", t("nodomains"), "meta"));
+  for (const d of p.domains) doms.append(el("li", `${d.name} · ${t(d.layer)}`, "badge"));
+  $("pf-about").textContent = p.about;
+  $("pf-contact").textContent = p.contact;
+  const edit = canEdit(p);
+  $("pf-edit").hidden = !edit;
+  $("pf-edit").open = false;
+  if (edit) {
+    $("pf-about-in").value = p.about;
+    $("pf-contact-in").value = p.contact;
+    $("pf-error").textContent = "";
+  }
+  renderPeople();
+  renderNav();
+}
+
+function showConv() {
+  state.profile = null;
+  $("profile").hidden = true;
+  $("conv").hidden = false;
+  renderPeople();
+}
+
 function layerWord(m) {
   if (m.sender_role === "trusted") return t("trusted");
   return t(LAYERS[m.sender_layer] || "none");
@@ -122,7 +182,10 @@ function renderMessage(m) {
   const body = el("div", null, m.kind === "task" ? "body task" : "body");
   li.append(body);
   const head = el("div", null, "row");
-  head.append(el("span", name(m.sender), "from"), el("span", layerWord(m), "badge"));
+  const who = el("button", name(m.sender), "from");
+  who.type = "button";
+  who.addEventListener("click", () => openProfile(m.sender));
+  head.append(who, el("span", layerWord(m), "badge"));
   const time = el("time", formatDateTime(m.created_at));
   time.dateTime = m.created_at;
   head.append(" ", time);
@@ -157,6 +220,7 @@ function renderMessage(m) {
 async function openConv(id) {
   const conv = state.convs.find((c) => c.id === id);
   if (!conv) return;
+  showConv();
   state.current = conv;
   state.unread.delete(id);
   $("layout").classList.add("open");
@@ -252,6 +316,7 @@ async function boot() {
     ds.append(o);
   }
   fillPeople($("nc-members"), null);
+  renderPeople();
   await refreshConvs();
   // Start the live stream after the newest message that exists now.
   state.lastSeq = state.me.last_seq || 0;
@@ -280,6 +345,26 @@ $("back").addEventListener("click", () => {
   $("layout").classList.remove("open");
   state.current = null;
   renderNav();
+});
+
+$("pf-back").addEventListener("click", () => {
+  $("layout").classList.remove("open");
+  showConv();
+  renderNav();
+});
+
+$("whoami").addEventListener("click", () => openProfile(state.me.id));
+
+$("pf-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = state.profile;
+  const path = id === state.me.id ? "/v0/profile" : `/v0/participants/${encodeURIComponent(id)}/profile`;
+  try {
+    await api("PUT", path, { about: $("pf-about-in").value, contact: $("pf-contact-in").value });
+    await openProfile(id);
+  } catch (err) {
+    $("pf-error").textContent = err.message;
+  }
 });
 
 $("lang").addEventListener("click", () => {

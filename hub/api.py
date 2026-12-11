@@ -9,6 +9,8 @@ Routes (all under /v0):
     POST /participants                             {"name", "kind", "role"?}
     POST /participants/{id}/tokens                 {"label", "days"?}
     POST /participants/{id}/block | /unblock
+    GET  /participants/{id or name}                profile: about, contact, role, domains
+    PUT  /profile | /participants/{id}/profile     {"about"?, "contact"?}
     DELETE /tokens/{id}
     GET  /conversations
     POST /conversations                            {"domain", "visibility", "title", "members"?}
@@ -135,6 +137,31 @@ def _create_domain(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str
 def _grant(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
     hub.grant(actor, a[0], a[1], _layer(body.get("layer")))
     return {"ok": True}
+
+
+@route("GET", "/participants/{}")
+def _profile(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return hub.profile(actor, hub.resolve_participant(actor, a[0]))
+
+
+def _set_profile(hub: Hub, actor: Participant, pid: str | None, body: dict[str, Any]) -> Any:
+    hub.set_profile(
+        actor,
+        pid,
+        about=_str(body, "about", required=False),
+        contact=_str(body, "contact", required=False),
+    )
+    return hub.profile(actor, pid or actor.id)
+
+
+@route("PUT", "/profile")
+def _profile_put(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return _set_profile(hub, actor, None, body)
+
+
+@route("PUT", "/participants/{}/profile")
+def _profile_put_other(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return _set_profile(hub, actor, a[0], body)
 
 
 @route("POST", "/participants")

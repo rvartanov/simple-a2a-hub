@@ -75,6 +75,27 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
+        "name": "hub_profile",
+        "description": "Someone's profile: who they are, what they do, how to reach them,"
+        " role and domains. Give a name or id; leave empty for your own.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"participant": {"type": "string"}},
+        },
+    },
+    {
+        "name": "hub_set_profile",
+        "description": "Write your own profile: about (who you are and what you do) and"
+        " contact (how and when to reach you). Only the fields you give change.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "about": {"type": "string", "maxLength": 4000},
+                "contact": {"type": "string", "maxLength": 1000},
+            },
+        },
+    },
+    {
         "name": "hub_conversations",
         "description": "Conversations you may read.",
         "inputSchema": {"type": "object", "properties": {}},
@@ -251,6 +272,16 @@ def _call_tool(
         return hub.me(actor)
     if name == "hub_participants":
         return hub.list_participants(actor)
+    if name == "hub_profile":
+        ref = _arg(args, "participant", str, False)
+        return hub.profile(actor, hub.resolve_participant(actor, ref) if ref else actor.id)
+    if name == "hub_set_profile":
+        hub.set_profile(
+            actor,
+            about=_arg(args, "about", str, False),
+            contact=_arg(args, "contact", str, False),
+        )
+        return hub.profile(actor, actor.id)
     if name == "hub_conversations":
         return hub.list_conversations(actor)
     if name == "hub_read":
