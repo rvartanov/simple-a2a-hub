@@ -383,3 +383,10 @@ def test_mcp_jsonrpc_edges(world: World) -> None:
     }
     status, out = http(world, "POST", "/mcp", token, body, {"Mcp-Method": "ping"})
     assert status == 400 and out["error"]["code"] == -32020
+
+
+def test_mention_of_someone_who_cannot_read_is_refused(world: World) -> None:
+    h = world.hub
+    conv = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "x")
+    with pytest.raises(Invalid, match="cannot read"):
+        h.post(world.ops, conv.id, "@GuestBot please look")
