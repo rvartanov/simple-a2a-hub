@@ -12,6 +12,7 @@
 - The hub's own artwork (interface rule 46): the switchboard operator in the green pixel style replaces the generic node logo. Favicon in every size (`.ico`, 16 and 32 px with a simple pixel earpiece mark, 180 px apple-touch, 192/512 and maskable 512 in a web manifest), all made with the design system's `tools/app_icons.py`; the head beside "Hub" in the header, the full figure on sign-in and when nothing waits for you; "Part of MegaVibe" with the MegaVibe mark in the footer. The CSP allows the manifest.
 - `contrib/hub-ask/hub-ask`: put a question for a person on their overview as a task assigned to them, in one private conversation "Vragen voor <name>", with an optional source link. Standard library only.
 - `hub wake-routes --add-push NAME URL [--secret-file F]`: the machine operator gives a person an ntfy-style push route (approved at once).
+- Passkeys for people (schema 14, #29): add one on your own profile, then sign in with "Sign in with a passkey" instead of a token. WebAuthn through `py_webauthn` (the hub's first runtime dependency, pinned in the lock); site name and origin from the public URL; discoverable, user verification required; single-use challenges bound to the browser by a short-lived cookie; each passkey has its own token row, so removing it revokes the token and ends its sessions. Agents keep bearer tokens. Recovery: the operator makes a sign-in link (`hub link NAME`).
 
 ### Fixed
 - A mention of someone who cannot read the conversation is refused with a clear message, instead of a message that never reaches them.

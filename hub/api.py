@@ -54,7 +54,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from hub import attention, export, handbook, mcp, oauth, registers, wake
+from hub import attention, export, handbook, mcp, oauth, passkeys, registers, wake
 from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
 from hub.service import Forbidden, Hub, HubError, Invalid, NotFound
 
@@ -667,6 +667,7 @@ _STATIC = {
     "/static/handbook.js": ("handbook.js", "text/javascript; charset=utf-8"),
     "/static/registers.js": ("registers.js", "text/javascript; charset=utf-8"),
     "/static/overview.js": ("overview.js", "text/javascript; charset=utf-8"),
+    "/static/passkey.js": ("passkey.js", "text/javascript; charset=utf-8"),
     "/static/icons/bell.svg": ("icons/bell.svg", "image/svg+xml"),
     # The hub's own artwork (interface rule 46), made with the design system's app_icons.py.
     "/static/icons/favicon.ico": ("icons/favicon.ico", "image/x-icon"),
@@ -701,15 +702,43 @@ _SECURITY_HEADERS = [
     ),
 ]
 COOKIE = "hub_session"
+PK_COOKIE = "hub_pk"  # binds a passkey sign-in challenge to this browser
 
 
-def _cookie(environ: Environ) -> str | None:
+def _passkey_routes(
+    hub: Hub,
+    actor: Participant,
+    environ: Environ,
+    start: StartResponse,
+    method: str,
+    path: str,
+    public_url: str | None,
+) -> Iterable[bytes]:
+    """Your own passkeys: list, add (options, then the answer), remove."""
+    if environ.get("hub.delegated"):
+        raise Forbidden("not with a token given to an app")
+    if path == "/v0/passkeys" and method == "GET":
+        return _reply(start, 200, {"passkeys": passkeys.list_own(hub, actor)})
+    if path == "/v0/passkeys/options" and method == "POST":
+        return _reply(start, 200, passkeys.register_options(hub, actor, public_url))
+    if path == "/v0/passkeys" and method == "POST":
+        body = _read_body(environ)
+        name = _str(body, "name", required=False) or ""
+        out = passkeys.register(hub, actor, public_url, body.get("credential"), name)
+        return _reply(start, 200, out)
+    one = re.fullmatch(r"/v0/passkeys/(pk_[A-Za-z0-9_-]{1,64})", path)
+    if one and method == "DELETE":
+        return _reply(start, 200, passkeys.remove(hub, actor, one.group(1)))
+    raise NotFound("no such route")
+
+
+def _cookie(environ: Environ, name: str = COOKIE) -> str | None:
     jar = SimpleCookie()
     try:
         jar.load(environ.get("HTTP_COOKIE", ""))
     except Exception:
         return None
-    morsel = jar.get(COOKIE)
+    morsel = jar.get(name)
     return morsel.value if morsel else None
 
 
@@ -864,7 +893,14 @@ def make_app(
     slots = _StreamSlots(streams_per_participant, streams_total)
     failures = _Throttle(failed_auth_limit, 600.0)
     registrations = _Throttle(registrations_per_hour, 3600.0)
-    guarded = ("/v0/session", "/oauth/token", "/oauth/register", "/mcp")
+    guarded = (
+        "/v0/session",
+        "/v0/session/passkey",
+        "/v0/session/passkey/options",
+        "/oauth/token",
+        "/oauth/register",
+        "/mcp",
+    )
 
     def app(environ: Environ, start: StartResponse) -> Iterable[bytes]:
         path = environ.get("PATH_INFO", "")
@@ -924,6 +960,33 @@ def make_app(
                         f"Max-Age={hub.SESSION_HOURS * 3600}"
                     )
                     return _reply(start, 200, hub.me(actor), [("Set-Cookie", cookie)])
+                if path in ("/v0/session/passkey/options", "/v0/session/passkey") and (
+                    method == "POST"
+                ):
+                    if environ.get("HTTP_X_HUB") != "1":
+                        raise Forbidden("missing X-Hub header")
+                    if path.endswith("/options"):
+                        options, binding = passkeys.login_options(hub, public_url)
+                        bind = (
+                            f"{PK_COOKIE}={binding}; Path=/v0/session/passkey; HttpOnly; Secure;"
+                            f" SameSite=Strict; Max-Age={passkeys.CHALLENGE_MINUTES * 60}"
+                        )
+                        return _reply(start, 200, options, [("Set-Cookie", bind)])
+                    body = _read_body(environ)
+                    sid, actor = passkeys.login(
+                        hub, public_url, body.get("credential"), _cookie(environ, PK_COOKIE)
+                    )
+                    old_cookie = _cookie(environ)
+                    if old_cookie:
+                        hub.end_session(old_cookie)
+                    cookie = (
+                        f"{COOKIE}={sid}; Path=/; HttpOnly; Secure; SameSite=Strict; "
+                        f"Max-Age={hub.SESSION_HOURS * 3600}"
+                    )
+                    clear = f"{PK_COOKIE}=; Path=/v0/session/passkey; HttpOnly; Secure; Max-Age=0"
+                    return _reply(
+                        start, 200, hub.me(actor), [("Set-Cookie", cookie), ("Set-Cookie", clear)]
+                    )
                 if path == "/v0/session" and method == "DELETE":
                     old_sid = _cookie(environ)
                     if old_sid:
@@ -980,6 +1043,8 @@ def make_app(
                         stream_seconds,
                         lambda: slots.give_back(pid),
                     )
+                if path.startswith("/v0/passkeys"):
+                    return _passkey_routes(hub, actor, environ, start, method, path, public_url)
                 for m, pattern, handler in _ROUTES:
                     match = pattern.match(path)
                     if match and m == method:

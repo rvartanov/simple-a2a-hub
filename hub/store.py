@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -375,6 +375,29 @@ CREATE TABLE attention_later (
 -- aside, so the overview can show it again after a week.
 ALTER TABLE attention_later ADD COLUMN first_at TEXT;
 UPDATE attention_later SET first_at = until;
+""",
+    14: """
+-- Passkeys for people (WebAuthn). Each passkey has its own token row, so a
+-- browser session started with it is bound, ended and revoked like any other.
+CREATE TABLE passkey (
+    id            TEXT PRIMARY KEY,
+    participant   TEXT NOT NULL REFERENCES participant(id),
+    credential_id TEXT NOT NULL UNIQUE,
+    public_key    BLOB NOT NULL,
+    sign_count    INTEGER NOT NULL DEFAULT 0,
+    name          TEXT NOT NULL,
+    token         TEXT NOT NULL REFERENCES token(id),
+    created_at    TEXT NOT NULL,
+    last_used_at  TEXT
+);
+CREATE INDEX passkey_participant ON passkey (participant);
+CREATE TABLE passkey_challenge (
+    hash        TEXT PRIMARY KEY,
+    purpose     TEXT NOT NULL CHECK (purpose IN ('login', 'register')),
+    participant TEXT,
+    binding     TEXT,
+    expires_at  TEXT NOT NULL
+);
 """,
 }
 

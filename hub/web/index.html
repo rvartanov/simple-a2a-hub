@@ -27,6 +27,10 @@
     <button class="ds-btn ds-btn--primary" type="submit" data-t="signin">Inloggen</button>
     <p id="login-error" class="error" role="alert"></p>
   </form>
+  <div id="pk-login-box" class="stack" hidden>
+    <p class="meta" data-t="pk-or">Of</p>
+    <button class="ds-btn" id="pk-login" type="button" data-t="pk-signin">Inloggen met passkey</button>
+  </div>
   <footer class="hub-foot"><a href="https://megavibe.nl" rel="noopener"><img src="/static/icons/megavibe.svg" alt="" class="mv-mark"><span data-t="part_of">Onderdeel van MegaVibe</span></a></footer>
 </main>
 
@@ -162,6 +166,17 @@
         <p id="pf-error" class="error" role="alert"></p>
       </form>
       </details>
+      <section id="pf-passkeys" hidden>
+        <h3 data-t="pk-title">Passkeys</h3>
+        <p class="meta" data-t="pk-explain">Log in met je vingerafdruk, gezicht of pincode in plaats van een token.</p>
+        <ul id="pk-list" class="pk-list"></ul>
+        <form id="pk-add-form" class="row">
+          <label class="ds-label" for="pk-name" data-t="pk-name">Naam van dit apparaat</label>
+          <input class="ds-input" id="pk-name" maxlength="60" placeholder="Telefoon">
+          <button class="ds-btn ds-btn--primary" type="submit" data-t="pk-add">Passkey toevoegen</button>
+        </form>
+        <p id="pk-error" class="error" role="alert"></p>
+      </section>
     </section>
     <section class="conv" id="conv" aria-labelledby="conv-title">
       <button id="back" class="ds-btn back" type="button" data-t="back">Terug</button>

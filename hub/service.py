@@ -337,21 +337,39 @@ class Hub:
         if self.is_delegated(token):
             raise Forbidden("a token given to an app cannot start a browser session")
         row = self.conn.execute(
-            "SELECT id, expires_at FROM token WHERE hash = ?", (token_hash(token),)
+            "SELECT id FROM token WHERE hash = ?", (token_hash(token),)
         ).fetchone()
+        return self.start_session_for_token(row["id"])
+
+    def start_session_for_token(self, token_id: str) -> tuple[str, Participant]:
+        """A browser session bound to a token row (also a passkey's own token)."""
+        row = self.conn.execute(
+            "SELECT p.*, t.id AS tid, t.expires_at AS t_exp, t.revoked_at FROM token t"
+            " JOIN participant p ON p.id = t.participant WHERE t.id = ?",
+            (token_id,),
+        ).fetchone()
+        now = _now(self.clock)
+        if (
+            row is None
+            or row["revoked_at"] is not None
+            or not row["active"]
+            or (row["t_exp"] is not None and row["t_exp"] <= now)
+        ):
+            raise Forbidden("unknown, expired or revoked token")
+        actor = _participant(row)
         sid = secrets.token_urlsafe(32)
         expires = (
             (self.clock() + timedelta(hours=self.SESSION_HOURS))
             .astimezone(UTC)
             .strftime("%Y-%m-%dT%H:%M:%S.%fZ")
         )
-        if row["expires_at"] is not None:
-            expires = min(expires, row["expires_at"])
+        if row["t_exp"] is not None:
+            expires = min(expires, row["t_exp"])
         with self._tx() as c:
             c.execute(
                 "INSERT INTO web_session (hash, participant, token, created_at, expires_at)"
                 " VALUES (?, ?, ?, ?, ?)",
-                (token_hash(sid), actor.id, row["id"], _now(self.clock), expires),
+                (token_hash(sid), actor.id, row["tid"], _now(self.clock), expires),
             )
             self._audit(actor, "session.start", actor.id)
         return sid, actor
