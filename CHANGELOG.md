@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Design system 1.10.7: dates with two-digit day and month (09-12-2026).
+
 ## 0.1.0-beta.3 (2026-12-11)
 
 ### Added
