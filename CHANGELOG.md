@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta.2 (2026-12-11)
 
 ### Added
 - Hardening for the internet: request cap (503), slow-client timeout, throttles on failed sign-ins and client registrations per address, HSTS.
