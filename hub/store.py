@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -187,6 +187,35 @@ CREATE TABLE profile (
     updated_by  TEXT NOT NULL REFERENCES participant(id)
 );
 ALTER TABLE audit ADD COLUMN token TEXT;
+""",
+    6: """
+-- Handbook: pages with versions that are kept forever.
+CREATE TABLE hb_page (
+    path       TEXT PRIMARY KEY,
+    version    INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE hb_version (
+    path          TEXT NOT NULL REFERENCES hb_page(path),
+    version       INTEGER NOT NULL,
+    title         TEXT NOT NULL,
+    body          TEXT NOT NULL,
+    reason        TEXT NOT NULL,
+    author        TEXT NOT NULL REFERENCES participant(id),
+    token         TEXT,
+    restored_from INTEGER,
+    created_at    TEXT NOT NULL,
+    PRIMARY KEY (path, version)
+);
+CREATE TRIGGER hb_version_fixed BEFORE UPDATE ON hb_version
+BEGIN SELECT RAISE(ABORT, 'handbook versions are kept forever'); END;
+CREATE TRIGGER hb_version_kept BEFORE DELETE ON hb_version
+BEGIN SELECT RAISE(ABORT, 'handbook versions are kept forever'); END;
+CREATE TRIGGER hb_page_kept BEFORE DELETE ON hb_page
+BEGIN SELECT RAISE(ABORT, 'handbook pages are kept forever'); END;
+CREATE VIRTUAL TABLE hb_search USING fts5(
+    path UNINDEXED, title, body, tokenize = 'unicode61 remove_diacritics 2'
+);
 """,
 }
 

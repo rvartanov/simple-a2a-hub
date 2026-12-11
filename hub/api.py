@@ -11,6 +11,12 @@ Routes (all under /v0):
     POST /participants/{id}/block | /unblock
     GET  /participants/{id or name}                profile: about, contact, role, domains
     PUT  /profile | /participants/{id}/profile     {"about"?, "contact"?}
+    GET  /handbook?prefix=                         pages
+    GET  /handbook/page?path=&version=             one page (a version)
+    PUT  /handbook/page                            {"path", "body", "base_version", "reason"?}
+    GET  /handbook/history?path= | /handbook/diff?path=&from=&to=
+    POST /handbook/restore                         {"path", "version", "base_version", "reason"?}
+    GET  /handbook/search?q=
     DELETE /tokens/{id}
     GET  /conversations
     POST /conversations                            {"domain", "visibility", "title", "members"?}
@@ -37,7 +43,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from hub import mcp, oauth
+from hub import handbook, mcp, oauth
 from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
 from hub.service import Forbidden, Hub, HubError, Invalid, NotFound
 
@@ -137,6 +143,72 @@ def _create_domain(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str
 def _grant(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
     hub.grant(actor, a[0], a[1], _layer(body.get("layer")))
     return {"ok": True}
+
+
+def _q(q: dict[str, list[str]], key: str, required: bool = True) -> str:
+    raw = q.get(key, [""])[0]
+    if required and not raw:
+        raise Invalid(f"{key} is required")
+    return raw
+
+
+def _version(q: dict[str, list[str]], key: str) -> int | None:
+    return (_int(q, key, 0) or None) if key in q else None
+
+
+@route("GET", "/handbook")
+def _hb_list(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.list_pages(hub, actor, _q(q, "prefix", required=False))
+
+
+@route("GET", "/handbook/page")
+def _hb_read(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.read(hub, actor, _q(q, "path"), _version(q, "version"))
+
+
+@route("PUT", "/handbook/page")
+def _hb_write(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    base = body.get("base_version", 0)
+    if not isinstance(base, int) or isinstance(base, bool):
+        raise Invalid("base_version must be a whole number")
+    return handbook.write(
+        hub,
+        actor,
+        _str(body, "path"),
+        _str(body, "body"),
+        base,
+        _str(body, "reason", required=False) or "",
+    )
+
+
+@route("GET", "/handbook/history")
+def _hb_history(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.history(hub, actor, _q(q, "path"))
+
+
+@route("GET", "/handbook/diff")
+def _hb_diff(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.diff(hub, actor, _q(q, "path"), _int(q, "from", 1), _int(q, "to", 1))
+
+
+@route("POST", "/handbook/restore")
+def _hb_restore(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    nums = [body.get("version"), body.get("base_version")]
+    if not all(isinstance(n, int) and not isinstance(n, bool) for n in nums):
+        raise Invalid("version and base_version must be whole numbers")
+    return handbook.restore(
+        hub,
+        actor,
+        _str(body, "path"),
+        int(body["version"]),
+        int(body["base_version"]),
+        _str(body, "reason", required=False) or "",
+    )
+
+
+@route("GET", "/handbook/search")
+def _hb_search(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.search(hub, actor, _q(q, "q"))
 
 
 @route("GET", "/participants/{}")
@@ -356,6 +428,8 @@ _STATIC = {
     "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/static/app.css": ("app.css", "text/css; charset=utf-8"),
     "/static/logo.svg": ("logo.svg", "image/svg+xml"),
+    "/static/md.js": ("md.js", "text/javascript; charset=utf-8"),
+    "/static/handbook.js": ("handbook.js", "text/javascript; charset=utf-8"),
     # The vendored design system (see web/ds/DESIGN-SYSTEM-VERSION).
     "/static/ds/tokens.css": ("ds/tokens.css", "text/css; charset=utf-8"),
     "/static/ds/base.css": ("ds/base.css", "text/css; charset=utf-8"),

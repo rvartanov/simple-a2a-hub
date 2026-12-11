@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+- Handbook: wiki pages with every version kept, line changes, restore, search (FTS5), a Handbook tab on the web page, API under `/v0/handbook` and MCP tools `hb_*` (schema 6, [ADR 0002](docs/adr/0002-handbook-in-the-hub.md)).
+- A privacy check refuses secrets and private identifiers in handbook text.
+
 ### Changed
 - Design system 1.10.7: dates with two-digit day and month (09-12-2026).
 

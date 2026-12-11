@@ -56,6 +56,8 @@ class Participant:
     active: bool
     # The token this request came in with (for the audit log); None for local use.
     token: str | None = field(default=None, compare=False)
+    # True when that token was given to an app through OAuth.
+    delegated: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)

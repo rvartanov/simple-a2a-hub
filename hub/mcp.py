@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from typing import Any
 
-from hub import __version__
+from hub import __version__, handbook
 from hub.model import Kind, MessageKind, Participant, TaskStatus, Visibility
 from hub.service import Hub, HubError
 
@@ -93,6 +93,72 @@ TOOLS: list[dict[str, Any]] = [
                 "about": {"type": "string", "maxLength": 4000},
                 "contact": {"type": "string", "maxLength": 1000},
             },
+        },
+    },
+    {
+        "name": "hb_list",
+        "description": "Handbook pages (path, title, version). Optional prefix, like services/.",
+        "inputSchema": {"type": "object", "properties": {"prefix": {"type": "string"}}},
+    },
+    {
+        "name": "hb_read",
+        "description": "Read a handbook page, or an older version of it.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"path": {"type": "string"}, "version": {"type": "integer"}},
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "hb_search",
+        "description": "Search the handbook for words.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"q": {"type": "string"}},
+            "required": ["q"],
+        },
+    },
+    {
+        "name": "hb_history",
+        "description": "Versions of a handbook page; with from and to, the changed lines.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "from": {"type": "integer"},
+                "to": {"type": "integer"},
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "hb_write",
+        "description": "Save a new version of a handbook page (Markdown). base_version is the"
+        " version your text builds on (0 for a new page); a newer version on the page is a"
+        " conflict: read again. Never put secrets or personal data in; use {{placeholders}}.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "body": {"type": "string"},
+                "base_version": {"type": "integer"},
+                "reason": {"type": "string"},
+            },
+            "required": ["path", "body", "base_version"],
+        },
+    },
+    {
+        "name": "hb_restore",
+        "description": "Put an old version of a handbook page back, as a new version.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "version": {"type": "integer"},
+                "base_version": {"type": "integer"},
+                "reason": {"type": "string"},
+            },
+            "required": ["path", "version", "base_version"],
         },
     },
     {
@@ -282,6 +348,36 @@ def _call_tool(
             contact=_arg(args, "contact", str, False),
         )
         return hub.profile(actor, actor.id)
+    if name == "hb_list":
+        return handbook.list_pages(hub, actor, _arg(args, "prefix", str, False) or "")
+    if name == "hb_read":
+        return handbook.read(hub, actor, _arg(args, "path", str), _arg(args, "version", int, False))
+    if name == "hb_search":
+        return handbook.search(hub, actor, _arg(args, "q", str))
+    if name == "hb_history":
+        path = _arg(args, "path", str)
+        old, new = _arg(args, "from", int, False), _arg(args, "to", int, False)
+        if old and new:
+            return handbook.diff(hub, actor, path, old, new)
+        return handbook.history(hub, actor, path)
+    if name == "hb_write":
+        return handbook.write(
+            hub,
+            actor,
+            _arg(args, "path", str),
+            _arg(args, "body", str),
+            _arg(args, "base_version", int),
+            _arg(args, "reason", str, False) or "",
+        )
+    if name == "hb_restore":
+        return handbook.restore(
+            hub,
+            actor,
+            _arg(args, "path", str),
+            _arg(args, "version", int),
+            _arg(args, "base_version", int),
+            _arg(args, "reason", str, False) or "",
+        )
     if name == "hub_conversations":
         return hub.list_conversations(actor)
     if name == "hub_read":

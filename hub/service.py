@@ -249,7 +249,9 @@ class Hub:
             or (row["p_expires"] is not None and row["p_expires"] <= now)
         ):
             return None  # the approval behind this token has ended
-        return replace(_participant(row), token=row["token_id"])
+        return replace(
+            _participant(row), token=row["token_id"], delegated=row["parent"] is not None
+        )
 
     def me(self, actor: Participant) -> dict[str, Any]:
         rows = self.conn.execute(
