@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta.4 (2026-12-11)
 
 ### Added
 - Handbook: wiki pages with every version kept, line changes, restore, search (FTS5), a Handbook tab on the web page, API under `/v0/handbook` and MCP tools `hb_*` (schema 6, [ADR 0002](docs/adr/0002-handbook-in-the-hub.md)).
