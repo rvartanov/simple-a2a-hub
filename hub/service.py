@@ -10,6 +10,7 @@ import json
 import re
 import secrets
 import sqlite3
+import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -132,6 +133,19 @@ def _message(row: sqlite3.Row) -> Message:
         created_at=row["created_at"],
         mentions=tuple(json.loads(row["mentions"])),
     )
+
+
+def _clean_text(value: str | None, limit: int, field: str) -> str | None:
+    """Profile text: no control characters except new lines and tabs."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise Invalid(f"{field} must be text")
+    value = "".join(ch for ch in value if ch in "\n\t" or unicodedata.category(ch)[0] != "C")
+    value = value.strip()
+    if len(value) > limit:
+        raise Invalid(f"{field} is at most {limit} characters")
+    return value
 
 
 def _mention_key(name: str) -> str:
@@ -492,6 +506,85 @@ class Hub:
                     (domain, pid, int(layer), actor.id, _now(self.clock)),
                 )
             self._audit(actor, "domain.grant", f"{domain}/{pid}", layer.name.lower())
+
+    # -- profiles -----------------------------------------------------------
+
+    def resolve_participant(self, actor: Participant, ref: str) -> str:
+        """A participant id from an id or a name (as written after @)."""
+        self._require(actor.active, "blocked")
+        row = self.conn.execute("SELECT id FROM participant WHERE id = ?", (ref,)).fetchone()
+        if row:
+            return str(row["id"])
+        key = _mention_key(ref.lstrip("@"))
+        for r in self.conn.execute("SELECT id, name FROM participant").fetchall():
+            if _mention_key(r["name"]) == key:
+                return str(r["id"])
+        raise NotFound("no such participant")
+
+    def profile(self, actor: Participant, pid: str) -> dict[str, Any]:
+        """Who someone is, what they do and how to reach them. Any signed-in
+        participant may read it, like a forum profile."""
+        self._require(actor.active, "blocked")
+        p = self._get_participant(pid)
+        row = self.conn.execute(
+            "SELECT about, contact, updated_at FROM profile WHERE participant = ?", (pid,)
+        ).fetchone()
+        domains = self.conn.execute(
+            "SELECT domain, layer FROM domain_access WHERE participant = ? ORDER BY domain",
+            (pid,),
+        ).fetchall()
+        last = self.conn.execute(
+            "SELECT MAX(created_at) AS t FROM message WHERE sender = ?", (pid,)
+        ).fetchone()
+        return {
+            "id": p.id,
+            "name": p.name,
+            "kind": p.kind.value,
+            "role": p.role.value,
+            "active": p.active,
+            "created_at": self.conn.execute(
+                "SELECT created_at FROM participant WHERE id = ?", (pid,)
+            ).fetchone()["created_at"],
+            "about": row["about"] if row else "",
+            "contact": row["contact"] if row else "",
+            "updated_at": row["updated_at"] if row else None,
+            "domains": [
+                {"name": d["domain"], "layer": Layer(d["layer"]).name.lower()} for d in domains
+            ],
+            "last_message_at": last["t"] if last else None,
+        }
+
+    def set_profile(
+        self,
+        actor: Participant,
+        pid: str | None = None,
+        about: str | None = None,
+        contact: str | None = None,
+    ) -> None:
+        """Change a profile. Your own, or as administrator a member's; a role
+        holder's profile only by a trusted participant."""
+        pid = pid or actor.id
+        target = self._get_participant(pid)
+        if pid != actor.id:
+            self._require(policy.can_administer(actor), "not your profile")
+            if target.role is not Role.MEMBER:
+                self._require(policy.can_set_role(actor), "only a trusted participant does that")
+        about = _clean_text(about, 4000, "about")
+        contact = _clean_text(contact, 1000, "contact")
+        now = _now(self.clock)
+        with self._tx() as c:
+            c.execute(
+                "INSERT INTO profile (participant, about, contact, updated_at, updated_by)"
+                " VALUES (?, COALESCE(?, ''), COALESCE(?, ''), ?, ?)"
+                " ON CONFLICT(participant) DO UPDATE SET"
+                " about = COALESCE(?, about), contact = COALESCE(?, contact),"
+                " updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+                (pid, about, contact, now, actor.id, about, contact),
+            )
+            changed = ",".join(
+                k for k, v in (("about", about), ("contact", contact)) if v is not None
+            )
+            self._audit(actor, "profile.update", pid, changed)
 
     def list_domains(self, actor: Participant) -> list[dict[str, Any]]:
         rows = self.conn.execute("SELECT name FROM domain ORDER BY name").fetchall()

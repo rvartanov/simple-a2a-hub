@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -177,6 +177,15 @@ CREATE TABLE oauth_refresh (
 );
 CREATE INDEX oauth_refresh_family ON oauth_refresh(family);
 CREATE INDEX token_parent ON token(parent);
+""",
+    5: """
+CREATE TABLE profile (
+    participant TEXT PRIMARY KEY REFERENCES participant(id),
+    about       TEXT NOT NULL DEFAULT '',
+    contact     TEXT NOT NULL DEFAULT '',
+    updated_at  TEXT NOT NULL,
+    updated_by  TEXT NOT NULL REFERENCES participant(id)
+);
 """,
 }
 
