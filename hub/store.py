@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -233,6 +233,35 @@ CREATE TRIGGER hb_log_fixed BEFORE UPDATE ON hb_log
 BEGIN SELECT RAISE(ABORT, 'the log is kept forever'); END;
 CREATE TRIGGER hb_log_kept BEFORE DELETE ON hb_log
 BEGIN SELECT RAISE(ABORT, 'the log is kept forever'); END;
+""",
+    8: """
+-- Handbook rights: each page has a class and an owner; changes can be proposed.
+ALTER TABLE hb_page ADD COLUMN class TEXT NOT NULL DEFAULT 'shared'
+    CHECK (class IN ('own', 'domain', 'shared', 'rules'));
+ALTER TABLE hb_page ADD COLUMN owner TEXT REFERENCES participant(id);
+ALTER TABLE hb_page ADD COLUMN domain TEXT;
+CREATE TABLE hb_proposal (
+    id           TEXT PRIMARY KEY,
+    path         TEXT NOT NULL,
+    base_version INTEGER NOT NULL,
+    body         TEXT NOT NULL,
+    reason       TEXT NOT NULL,
+    author       TEXT NOT NULL REFERENCES participant(id),
+    token        TEXT,
+    status       TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'accepted', 'rejected', 'withdrawn')),
+    decided_by   TEXT REFERENCES participant(id),
+    decided_at   TEXT,
+    note         TEXT,
+    version      INTEGER,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX hb_proposal_open ON hb_proposal(status, path);
+CREATE TRIGGER hb_proposal_kept BEFORE DELETE ON hb_proposal
+BEGIN SELECT RAISE(ABORT, 'proposals are kept forever'); END;
+CREATE TRIGGER hb_proposal_fixed BEFORE UPDATE OF
+    id, path, base_version, body, reason, author, token, created_at ON hb_proposal
+BEGIN SELECT RAISE(ABORT, 'a proposal text is fixed'); END;
 """,
 }
 

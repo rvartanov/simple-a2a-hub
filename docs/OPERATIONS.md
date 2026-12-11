@@ -67,3 +67,5 @@ The **Handbook** tab on the web page holds the estate handbook: pages with every
 API: `GET /v0/handbook`, `GET|PUT /v0/handbook/page`, `GET /v0/handbook/history`, `GET /v0/handbook/diff`, `POST /v0/handbook/restore`, `GET /v0/handbook/search`. MCP: `hb_list`, `hb_read`, `hb_search`, `hb_history`, `hb_write`, `hb_restore`.
 
 The log (`hb_log`, Log button) records what each participant did: `change`, `note`, `incident`; `decision` only by admin or trusted, with the decider's own words and date. Lines are never changed or removed.
+
+Who may change a page depends on its class. `own`: its owner (an agent's own page); `domain`: manage layer in that domain, advise proposes; `shared`: admin and trusted, everyone proposes; `rules` (pages under `rules/`, `standards/`, `roles/`): nobody directly, admin and trusted propose and only a trusted human approves. Trusted sets a page's class with `PUT /v0/handbook/meta`. Proposals are kept forever.

@@ -70,7 +70,10 @@ export function initHandbook(ctx) {
       + (page.reason ? ` · ${page.reason}` : "");
     // The title is shown above; leave the page's own first heading out.
     $("hb-body").replaceChildren(render(page.body.replace(/^\s*#\s+[^\n]*\n?/, ""), (href) => openPage(resolve(page.path, href))));
-    $("hb-edit").hidden = !hb.writer || page.version !== page.current_version;
+    const latest = page.version === page.current_version;
+    $("hb-edit").hidden = !latest || !(page.may_edit || page.may_propose);
+    $("hb-edit").textContent = t(page.may_edit ? "edit" : "propose");
+    if (page.open_proposals) $("hb-meta").textContent += ` · ${page.open_proposals} ${t("openproposals")}`;
     show("hb-body");
     loadPages();
   }
@@ -101,7 +104,7 @@ export function initHandbook(ctx) {
     } else {
       $("hb-diff").textContent = t("firstversion");
     }
-    $("hb-restore").hidden = !hb.writer || version === hb.page.current_version;
+    $("hb-restore").hidden = !hb.page.may_edit || version === hb.page.current_version;
     show("hb-diff-box");
   }
 
@@ -123,7 +126,63 @@ export function initHandbook(ctx) {
     show("hb-body");
   }
 
+  async function openProposals() {
+    hb.page = null;
+    $("layout").classList.add("open");
+    $("hb-title").textContent = t("proposals");
+    $("hb-meta").textContent = "";
+    const items = await api("GET", "/v0/handbook/proposals");
+    const list = el("ul", null, "list");
+    for (const x of items) {
+      const li = el("li");
+      const b = el("button");
+      b.type = "button";
+      b.append(el("span", `${x.path} · ${name(x.author)} · ${formatDateTime(x.created_at)}`
+        + (x.reason ? ` · ${x.reason}` : ""), "grow"));
+      b.addEventListener("click", () => openProposal(x.id));
+      li.append(b);
+      list.append(li);
+    }
+    if (!items.length) list.append(el("li", t("noproposals"), "meta"));
+    $("hb-body").replaceChildren(list);
+    show("hb-body");
+  }
+
+  async function openProposal(id) {
+    const x = await api("GET", `/v0/handbook/proposals/${encodeURIComponent(id)}`);
+    hb.page = null;
+    $("layout").classList.add("open");
+    $("hb-title").textContent = `${t("proposal")}: ${x.path}`;
+    $("hb-meta").textContent = `${name(x.author)} · ${formatDateTime(x.created_at)} · ${t("status_" + x.status)}`
+      + (x.reason ? ` · ${x.reason}` : "") + (x.note ? ` · ${x.note}` : "");
+    const box = el("div", null, "stack");
+    const pre = el("pre", x.diff || t("nochange"), "hb-diff");
+    box.append(pre);
+    const row = el("div", null, "row");
+    const decide = (decision) => async () => {
+      try {
+        await api("POST", `/v0/handbook/proposals/${encodeURIComponent(id)}/decision`, { decision });
+        await openProposal(id);
+        loadPages();
+      } catch (err) {
+        pre.textContent = err.message;
+      }
+    };
+    const button = (label, decision, primary) => {
+      const b = el("button", t(label), primary ? "ds-btn ds-btn--primary" : "ds-btn");
+      b.type = "button";
+      b.addEventListener("click", decide(decision));
+      row.append(b);
+    };
+    if (x.may_decide) { button("accept", "accept", true); button("reject", "reject"); }
+    if (x.status === "open" && x.author === state.me.id) button("withdraw", "withdraw");
+    box.append(row);
+    $("hb-body").replaceChildren(box);
+    show("hb-body");
+  }
+
   function edit(newPage) {
+    hb.proposing = !newPage && !hb.page.may_edit;
     $("hb-path").value = newPage ? "" : hb.page.path;
     $("hb-path").readOnly = !newPage;
     $("hb-text").value = newPage ? "# \n" : hb.page.body;
@@ -142,11 +201,18 @@ export function initHandbook(ctx) {
   async function save(e) {
     e.preventDefault();
     try {
-      const r = await api("PUT", "/v0/handbook/page", {
+      const change = {
         path: $("hb-path").value.trim(), body: $("hb-text").value,
         base_version: hb.base, reason: $("hb-reason").value,
-      });
-      await openPage(r.path);
+      };
+      // New pages under the house-rule folders always start as a proposal.
+      if (hb.proposing || (hb.base === 0 && /^(rules|standards|roles)(\/|$)/.test(change.path))) {
+        const r = await api("POST", "/v0/handbook/proposals", change);
+        await openProposal(r.id);
+      } else {
+        const r = await api("PUT", "/v0/handbook/page", change);
+        await openPage(r.path);
+      }
     } catch (err) {
       $("hb-error").textContent = err.message;
     }
@@ -201,6 +267,7 @@ export function initHandbook(ctx) {
   $("hb-new").addEventListener("click", () => edit(true));
   $("hb-history").addEventListener("click", openHistory);
   $("hb-log").addEventListener("click", openLog);
+  $("hb-proposals").addEventListener("click", openProposals);
   $("hb-cancel").addEventListener("click", () => (hb.page ? openPage(hb.page.path) : show("hb-body")));
   $("hb-form").addEventListener("submit", save);
   $("hb-search-form").addEventListener("submit", search);

@@ -14,8 +14,8 @@ import unicodedata
 from typing import Any
 
 from hub import policy, privacy
-from hub.model import Participant
-from hub.service import Conflict, Hub, Invalid, NotFound, _now
+from hub.model import Kind, Layer, Participant, Role
+from hub.service import Conflict, Hub, Invalid, NotFound, _new_id, _now
 
 MAX_BODY = 200_000
 MAX_REASON = 500
@@ -45,11 +45,59 @@ def _title(path: str, body: str) -> str:
     return (m.group(1) if m else path.rsplit("/", 1)[-1])[:200]
 
 
-def can_write(actor: Participant) -> bool:
-    # Step 1: only the hub's administrators and trusted participants write.
-    # Page classes and proposals refine this later (ADR 0002).
-    # A token given to an app through OAuth only reads.
-    return actor.active and not actor.delegated and policy.can_administer(actor)
+CLASSES = ("own", "domain", "shared", "rules")
+# New pages under these folders are house rules: changed only through a
+# proposal that a trusted human approves.
+_RULE_ROOTS = ("rules", "standards", "roles")
+
+
+def _default_class(path: str) -> str:
+    return "rules" if path.split("/", 1)[0] in _RULE_ROOTS else "shared"
+
+
+def _is_human_trusted(actor: Participant) -> bool:
+    return actor.active and actor.role is Role.TRUSTED and actor.kind is Kind.HUMAN
+
+
+def rights(hub: Hub, actor: Participant, meta: dict[str, Any]) -> tuple[bool, bool]:
+    """(may change directly, may propose) for a page's class, owner and domain.
+
+    A token given to an app through OAuth only reads.
+    """
+    if not actor.active or actor.delegated:
+        return False, False
+    ops = policy.can_administer(actor)  # ONE and Robert
+    cls = meta["class"]
+    if cls == "rules":
+        return False, ops or _is_human_trusted(actor)
+    if cls == "own":
+        return ops or actor.id == meta["owner"], True
+    if cls == "domain":
+        layer = hub.layer(actor.id, meta["domain"]) if meta["domain"] else Layer.NONE
+        return ops or layer >= Layer.MANAGE, layer >= Layer.ADVISE
+    return ops, True
+
+
+def may_approve(hub: Hub, actor: Participant, meta: dict[str, Any]) -> bool:
+    if meta["class"] == "rules":
+        return not actor.delegated and _is_human_trusted(actor)
+    return rights(hub, actor, meta)[0]
+
+
+def _meta(hub: Hub, path: str) -> dict[str, Any] | None:
+    row = hub.conn.execute(
+        "SELECT version, class, owner, domain FROM hb_page WHERE path = ?", (path,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def _meta_or_default(hub: Hub, actor: Participant, path: str) -> dict[str, Any]:
+    return _meta(hub, path) or {
+        "version": 0,
+        "class": _default_class(path),
+        "owner": actor.id,
+        "domain": None,
+    }
 
 
 def _require_reader(hub: Hub, actor: Participant) -> None:
@@ -79,7 +127,7 @@ def list_pages(hub: Hub, actor: Participant, prefix: str = "") -> list[dict[str,
 def read(hub: Hub, actor: Participant, path: str, version: int | None = None) -> dict[str, Any]:
     _require_reader(hub, actor)
     check_path(path)
-    page = hub.conn.execute("SELECT version FROM hb_page WHERE path = ?", (path,)).fetchone()
+    page = _meta(hub, path)
     if page is None:
         raise NotFound("no such page")
     row = hub.conn.execute(
@@ -98,21 +146,18 @@ def read(hub: Hub, actor: Participant, path: str, version: int | None = None) ->
         "reason": row["reason"],
         "restored_from": row["restored_from"],
         "created_at": row["created_at"],
+        "class": page["class"],
+        "owner": page["owner"],
+        "domain": page["domain"],
+        "may_edit": rights(hub, actor, page)[0],
+        "may_propose": rights(hub, actor, page)[1],
+        "open_proposals": hub.conn.execute(
+            "SELECT count(*) FROM hb_proposal WHERE path = ? AND status = 'open'", (path,)
+        ).fetchone()[0],
     }
 
 
-def write(
-    hub: Hub,
-    actor: Participant,
-    path: str,
-    body: str,
-    base_version: int | None,
-    reason: str = "",
-    restored_from: int | None = None,
-) -> dict[str, Any]:
-    """Save a new version. ``base_version`` is the version the text builds on
-    (None or 0 for a new page)."""
-    hub._require(can_write(actor), "you may not change handbook pages")
+def _check_text(path: str, body: str, reason: str) -> tuple[str, str]:
     check_path(path)
     body = _clean(body, MAX_BODY, "body")
     reason = _clean(reason, MAX_REASON, "reason").strip()
@@ -125,38 +170,210 @@ def write(
             + ", ".join(sorted(set(found)))
             + "; write a placeholder like {{name}} instead"
         )
+    return body, reason
+
+
+def _save(
+    hub: Hub,
+    c: Any,
+    author: str,
+    token: str | None,
+    meta: dict[str, Any],
+    path: str,
+    body: str,
+    base_version: int | None,
+    reason: str,
+    restored_from: int | None,
+) -> tuple[int, str]:
+    page = c.execute("SELECT version FROM hb_page WHERE path = ?", (path,)).fetchone()
+    current = page["version"] if page else 0
+    if (base_version or 0) != current:
+        raise Conflict(f"the page is at version {current}, not {base_version or 0}; read it again")
+    if page is not None:
+        last = c.execute(
+            "SELECT body FROM hb_version WHERE path = ? AND version = ?", (path, current)
+        ).fetchone()
+        if last["body"] == body:
+            raise Invalid("nothing changed")
+    version = current + 1
+    title = _title(path, body)
     now = _now(hub.clock)
-    with hub._tx() as c:
-        page = c.execute("SELECT version FROM hb_page WHERE path = ?", (path,)).fetchone()
-        current = page["version"] if page else 0
-        if (base_version or 0) != current:
-            raise Conflict(
-                f"the page is at version {current}, not {base_version or 0}; read it again"
-            )
-        if page is not None:
-            last = c.execute(
-                "SELECT body FROM hb_version WHERE path = ? AND version = ?", (path, current)
-            ).fetchone()
-            if last["body"] == body:
-                raise Invalid("nothing changed")
-        version = current + 1
-        title = _title(path, body)
-        if page is None:
-            c.execute(
-                "INSERT INTO hb_page (path, version, created_at) VALUES (?, ?, ?)",
-                (path, version, now),
-            )
-        else:
-            c.execute("UPDATE hb_page SET version = ? WHERE path = ?", (version, path))
+    if page is None:
         c.execute(
-            "INSERT INTO hb_version (path, version, title, body, reason, author, token,"
-            " restored_from, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (path, version, title, body, reason, actor.id, actor.token, restored_from, now),
+            "INSERT INTO hb_page (path, version, created_at, class, owner, domain)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (path, version, now, meta["class"], meta["owner"], meta["domain"]),
         )
-        c.execute("DELETE FROM hb_search WHERE path = ?", (path,))
-        c.execute("INSERT INTO hb_search (path, title, body) VALUES (?, ?, ?)", (path, title, body))
+    else:
+        c.execute("UPDATE hb_page SET version = ? WHERE path = ?", (version, path))
+    c.execute(
+        "INSERT INTO hb_version (path, version, title, body, reason, author, token,"
+        " restored_from, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (path, version, title, body, reason, author, token, restored_from, now),
+    )
+    c.execute("DELETE FROM hb_search WHERE path = ?", (path,))
+    c.execute("INSERT INTO hb_search (path, title, body) VALUES (?, ?, ?)", (path, title, body))
+    return version, title
+
+
+def write(
+    hub: Hub,
+    actor: Participant,
+    path: str,
+    body: str,
+    base_version: int | None,
+    reason: str = "",
+    restored_from: int | None = None,
+) -> dict[str, Any]:
+    """Save a new version. ``base_version`` is the version the text builds on
+    (None or 0 for a new page). Without the right to change the page directly,
+    use :func:`propose`."""
+    body, reason = _check_text(path, body, reason)
+    meta = _meta_or_default(hub, actor, path)
+    if not rights(hub, actor, meta)[0]:
+        hint = " directly; propose the change" if rights(hub, actor, meta)[1] else ""
+        hub._require(False, f"you may not change this page{hint}")
+    with hub._tx() as c:
+        version, title = _save(
+            hub, c, actor.id, actor.token, meta, path, body, base_version, reason, restored_from
+        )
         hub._audit(actor, "handbook.write", path, f"v{version}")
     return {"path": path, "version": version, "title": title}
+
+
+def set_meta(
+    hub: Hub,
+    actor: Participant,
+    path: str,
+    cls: str,
+    owner: str | None = None,
+    domain: str | None = None,
+) -> dict[str, Any]:
+    """Set a page's class, owner and domain (trusted only)."""
+    hub._require(
+        actor.active and not actor.delegated and actor.role is Role.TRUSTED,
+        "only trusted sets who may change a page",
+    )
+    if cls not in CLASSES:
+        raise Invalid("class is one of " + ", ".join(CLASSES))
+    if _meta(hub, path) is None:
+        raise NotFound("no such page")
+    owner_id = hub.resolve_participant(actor, owner) if owner else None
+    if cls == "own" and not owner_id:
+        raise Invalid("an own page needs an owner")
+    if cls == "domain" and not (domain and hub._domain_exists(domain)):
+        raise Invalid("a domain page needs an existing domain")
+    with hub._tx() as c:
+        c.execute(
+            "UPDATE hb_page SET class = ?, owner = ?, domain = ? WHERE path = ?",
+            (cls, owner_id, domain if cls == "domain" else None, path),
+        )
+        hub._audit(actor, "handbook.meta", path, cls)
+    return {"path": path, "class": cls, "owner": owner_id, "domain": domain}
+
+
+def propose(
+    hub: Hub, actor: Participant, path: str, body: str, base_version: int, reason: str = ""
+) -> dict[str, Any]:
+    body, reason = _check_text(path, body, reason)
+    meta = _meta_or_default(hub, actor, path)
+    hub._require(rights(hub, actor, meta)[1], "you may not propose changes to this page")
+    if base_version != meta["version"]:
+        raise Conflict(f"the page is at version {meta['version']}; read it again")
+    pid = _new_id("hp")
+    with hub._tx() as c:
+        c.execute(
+            "INSERT INTO hb_proposal (id, path, base_version, body, reason, author, token,"
+            " created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (pid, path, base_version, body, reason, actor.id, actor.token, _now(hub.clock)),
+        )
+        hub._audit(actor, "handbook.propose", path, pid)
+    return {"id": pid, "path": path, "status": "open"}
+
+
+def proposals(
+    hub: Hub, actor: Participant, status: str | None = "open", path: str | None = None
+) -> list[dict[str, Any]]:
+    _require_reader(hub, actor)
+    rows = hub.conn.execute(
+        "SELECT id, path, base_version, reason, author, status, decided_by, decided_at, note,"
+        " version, created_at FROM hb_proposal"
+        " WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR path = ?2)"
+        " ORDER BY created_at DESC LIMIT 200",
+        (status, path),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def proposal(hub: Hub, actor: Participant, pid: str) -> dict[str, Any]:
+    """One proposal with its text and the line changes against its base."""
+    _require_reader(hub, actor)
+    row = hub.conn.execute("SELECT * FROM hb_proposal WHERE id = ?", (pid,)).fetchone()
+    if row is None:
+        raise NotFound("no such proposal")
+    out = {k: row[k] for k in row.keys() if k != "token"}  # noqa: SIM118 - sqlite3.Row
+    old = ""
+    if row["base_version"]:
+        old = read(hub, actor, row["path"], row["base_version"])["body"]
+    out["diff"] = "\n".join(
+        difflib.unified_diff(
+            old.splitlines(),
+            row["body"].splitlines(),
+            fromfile=f"{row['path']} v{row['base_version']}",
+            tofile=f"{row['path']} proposal",
+            lineterm="",
+        )
+    )
+    meta = _meta_or_default(hub, actor, row["path"])
+    out["may_decide"] = row["status"] == "open" and may_approve(hub, actor, meta)
+    return out
+
+
+def review(hub: Hub, actor: Participant, pid: str, decision: str, note: str = "") -> dict[str, Any]:
+    """Accept or reject a proposal; its author may withdraw it."""
+    note = _clean(note, MAX_REASON, "note").strip()
+    if decision not in ("accept", "reject", "withdraw"):
+        raise Invalid("decision is accept, reject or withdraw")
+    row = hub.conn.execute("SELECT * FROM hb_proposal WHERE id = ?", (pid,)).fetchone()
+    if row is None:
+        raise NotFound("no such proposal")
+    if row["status"] != "open":
+        raise Conflict(f"the proposal is already {row['status']}")
+    if decision == "withdraw":
+        hub._require(actor.id == row["author"] and not actor.delegated, "only its author withdraws")
+    else:
+        meta = _meta_or_default(hub, actor, row["path"])
+        hub._require(may_approve(hub, actor, meta), "you may not decide on this proposal")
+    status = {"accept": "accepted", "reject": "rejected", "withdraw": "withdrawn"}[decision]
+    version = None
+    with hub._tx() as c:
+        if decision == "accept":
+            meta = _meta(hub, row["path"]) or {
+                "version": 0,
+                "class": _default_class(row["path"]),
+                "owner": row["author"],
+                "domain": None,
+            }
+            why = row["reason"] or "proposal"
+            version, _ = _save(
+                hub,
+                c,
+                row["author"],
+                row["token"],
+                meta,
+                row["path"],
+                row["body"],
+                row["base_version"],
+                f"{why} (approved by {actor.name})",
+                None,
+            )
+        c.execute(
+            "UPDATE hb_proposal SET status = ?, decided_by = ?, decided_at = ?, note = ?,"
+            " version = ? WHERE id = ?",
+            (status, actor.id, _now(hub.clock), note or None, version, pid),
+        )
+        hub._audit(actor, f"handbook.{decision}", row["path"], pid)
+    return {"id": pid, "status": status, "version": version}
 
 
 def restore(

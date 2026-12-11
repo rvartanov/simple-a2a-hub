@@ -17,6 +17,10 @@ Routes (all under /v0):
     GET  /handbook/history?path= | /handbook/diff?path=&from=&to=
     POST /handbook/restore                         {"path", "version", "base_version", "reason"?}
     GET  /handbook/search?q=
+    POST /handbook/proposals                       {"path", "body", "base_version", "reason"?}
+    GET  /handbook/proposals?status=&path= | /handbook/proposals/{id}
+    POST /handbook/proposals/{id}/decision         {"decision": accept|reject|withdraw, "note"?}
+    PUT  /handbook/meta                            {"path", "class", "owner"?, "domain"?}
     POST /handbook/log                             {"kind"?, "text", "page"?}
     GET  /handbook/log?author=&kind=&before=&limit=
     DELETE /tokens/{id}
@@ -211,6 +215,57 @@ def _hb_restore(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, .
 @route("GET", "/handbook/search")
 def _hb_search(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
     return handbook.search(hub, actor, _q(q, "q"))
+
+
+def _whole(body: Any, key: str) -> int:
+    n = body.get(key, 0)
+    if not isinstance(n, int) or isinstance(n, bool):
+        raise Invalid(f"{key} must be a whole number")
+    return n
+
+
+@route("POST", "/handbook/proposals")
+def _hb_propose(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.propose(
+        hub,
+        actor,
+        _str(body, "path"),
+        _str(body, "body"),
+        _whole(body, "base_version"),
+        _str(body, "reason", required=False) or "",
+    )
+
+
+@route("GET", "/handbook/proposals")
+def _hb_proposals(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    status = _q(q, "status", required=False) or "open"
+    return handbook.proposals(
+        hub, actor, None if status == "all" else status, _q(q, "path", required=False) or None
+    )
+
+
+@route("GET", "/handbook/proposals/{}")
+def _hb_proposal(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.proposal(hub, actor, a[0])
+
+
+@route("POST", "/handbook/proposals/{}/decision")
+def _hb_review(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.review(
+        hub, actor, a[0], _str(body, "decision"), _str(body, "note", required=False) or ""
+    )
+
+
+@route("PUT", "/handbook/meta")
+def _hb_meta(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.set_meta(
+        hub,
+        actor,
+        _str(body, "path"),
+        _str(body, "class"),
+        _str(body, "owner", required=False) or None,
+        _str(body, "domain", required=False) or None,
+    )
 
 
 @route("POST", "/handbook/log")

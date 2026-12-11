@@ -30,13 +30,13 @@ def test_versions_diff_and_restore(world: World) -> None:
 
 def test_stale_base_is_a_conflict(world: World) -> None:
     hub, admin = world.hub, world.admin
-    hb.write(hub, admin, "rules", PAGE, 0)
+    hb.write(hub, admin, "house", PAGE, 0)
     with pytest.raises(Conflict):
-        hb.write(hub, admin, "rules", PAGE + "x", 0)
+        hb.write(hub, admin, "house", PAGE + "x", 0)
     with pytest.raises(Conflict):  # a new page that already exists
-        hb.write(hub, admin, "rules", PAGE + "y", None)
+        hb.write(hub, admin, "house", PAGE + "y", None)
     with pytest.raises(Invalid):
-        hb.write(hub, admin, "rules", PAGE, 1)  # nothing changed
+        hb.write(hub, admin, "house", PAGE, 1)  # nothing changed
 
 
 def test_who_may_write(world: World) -> None:
@@ -51,7 +51,7 @@ def test_who_may_write(world: World) -> None:
 
 
 def test_versions_are_kept_forever(world: World) -> None:
-    hb.write(world.hub, world.admin, "rules", PAGE, 0)
+    hb.write(world.hub, world.admin, "house", PAGE, 0)
     with pytest.raises(sqlite3.DatabaseError):
         world.hub.conn.execute("UPDATE hb_version SET body = 'x'")
     with pytest.raises(sqlite3.DatabaseError):
@@ -105,7 +105,7 @@ def test_write_is_audited_with_token(world: World) -> None:
     _, raw = world.hub.issue_token(world.trusted, world.admin.id, "t")
     actor = world.hub.authenticate(raw)
     assert actor is not None
-    hb.write(world.hub, actor, "rules", PAGE, 0)
+    hb.write(world.hub, actor, "house", PAGE, 0)
     row = world.hub.conn.execute(
         "SELECT token, detail FROM audit WHERE action = 'handbook.write'"
     ).fetchone()
@@ -173,3 +173,55 @@ def test_log(world: World) -> None:
     app = dataclasses.replace(world.ops, delegated=True)
     with pytest.raises(Forbidden):
         hb.log(hub, app, "note", "from an app")
+
+
+def test_rules_change_only_through_proposal_approved_by_a_human(world: World) -> None:
+    hub = world.hub
+    with pytest.raises(Forbidden):
+        hb.write(hub, world.trusted, "rules/house", PAGE, 0)
+    with pytest.raises(Forbidden):
+        hb.propose(hub, world.ops, "rules/house", PAGE, 0)  # members do not propose rules
+    p = hb.propose(hub, world.admin, "rules/house", PAGE, 0, "first rules")
+    assert hb.proposal(hub, world.admin, p["id"])["may_decide"] is False
+    with pytest.raises(Forbidden):
+        hb.review(hub, world.admin, p["id"], "accept")  # an agent never approves rules
+    got = hb.review(hub, world.trusted, p["id"], "accept", "ok")
+    assert got == {"id": p["id"], "status": "accepted", "version": 1}
+    page = hb.read(hub, world.viewer, "rules/house")
+    assert page["class"] == "rules" and page["author"] == world.admin.id
+    assert "approved by Alex" in page["reason"]
+    with pytest.raises(Conflict):
+        hb.review(hub, world.trusted, p["id"], "reject")
+
+
+def test_proposal_on_a_moved_page_conflicts(world: World) -> None:
+    hub = world.hub
+    hb.write(hub, world.admin, "services/hub", PAGE, 0)
+    p = hb.propose(hub, world.ops, "services/hub", PAGE + "more\n", 1)
+    assert "+more" in hb.proposal(hub, world.admin, p["id"])["diff"]
+    hb.write(hub, world.admin, "services/hub", PAGE + "other\n", 1)
+    with pytest.raises(Conflict):
+        hb.review(hub, world.admin, p["id"], "accept")
+    with pytest.raises(Forbidden):
+        hb.review(hub, world.admin, p["id"], "withdraw")
+    assert hb.review(hub, world.ops, p["id"], "withdraw")["status"] == "withdrawn"
+    assert hb.proposals(hub, world.viewer) == []
+
+
+def test_own_and_domain_pages(world: World) -> None:
+    hub = world.hub
+    hb.write(hub, world.admin, "agents/ops", PAGE, 0)
+    hb.write(hub, world.admin, "services/tech", PAGE, 0)
+    with pytest.raises(Forbidden):
+        hb.set_meta(hub, world.admin, "agents/ops", "own", world.ops.id)
+    hb.set_meta(hub, world.trusted, "agents/ops", "own", "Ops Bot")
+    hb.set_meta(hub, world.trusted, "services/tech", "domain", domain="tech")
+    hb.write(hub, world.ops, "agents/ops", PAGE + "mine\n", 1)
+    hb.write(hub, world.ops, "services/tech", PAGE + "managed\n", 1)  # manage layer
+    with pytest.raises(Forbidden):
+        hb.write(hub, world.advisor, "services/tech", PAGE + "x\n", 2)
+    hb.propose(hub, world.advisor, "services/tech", PAGE + "x\n", 2)  # advise layer
+    with pytest.raises(Forbidden):
+        hb.propose(hub, world.viewer, "services/tech", PAGE + "y\n", 2)  # view only
+    with pytest.raises(Invalid):
+        hb.set_meta(hub, world.trusted, "services/tech", "domain", domain="nope")

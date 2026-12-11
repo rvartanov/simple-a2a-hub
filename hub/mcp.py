@@ -162,6 +162,48 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "hb_propose",
+        "description": "Propose a change to a handbook page you may not change directly"
+        " (house rules always). base_version as for hb_write.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "body": {"type": "string"},
+                "base_version": {"type": "integer"},
+                "reason": {"type": "string"},
+            },
+            "required": ["path", "body", "base_version"],
+        },
+    },
+    {
+        "name": "hb_proposals",
+        "description": "Handbook proposals (open by default; status all for every one)."
+        " With id: one proposal with its line changes.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "status": {"type": "string"},
+                "path": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "hb_review",
+        "description": "Accept or reject a handbook proposal, or withdraw your own. House"
+        " rules are approved only by a trusted human.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "decision": {"type": "string", "enum": ["accept", "reject", "withdraw"]},
+                "note": {"type": "string"},
+            },
+            "required": ["id", "decision"],
+        },
+    },
+    {
         "name": "hb_log",
         "description": "Add a line to the handbook log: what you did (change), a note, an"
         " incident, or (admin/trusted) a decision with the decider's own words and date.",
@@ -405,6 +447,31 @@ def _call_tool(
             _arg(args, "version", int),
             _arg(args, "base_version", int),
             _arg(args, "reason", str, False) or "",
+        )
+    if name == "hb_propose":
+        return handbook.propose(
+            hub,
+            actor,
+            _arg(args, "path", str),
+            _arg(args, "body", str),
+            _arg(args, "base_version", int),
+            _arg(args, "reason", str, False) or "",
+        )
+    if name == "hb_proposals":
+        pid = _arg(args, "id", str, False)
+        if pid:
+            return handbook.proposal(hub, actor, pid)
+        status = _arg(args, "status", str, False) or "open"
+        return handbook.proposals(
+            hub, actor, None if status == "all" else status, _arg(args, "path", str, False)
+        )
+    if name == "hb_review":
+        return handbook.review(
+            hub,
+            actor,
+            _arg(args, "id", str),
+            _arg(args, "decision", str),
+            _arg(args, "note", str, False) or "",
         )
     if name == "hb_log":
         return handbook.log(
