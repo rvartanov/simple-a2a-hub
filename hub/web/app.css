@@ -74,3 +74,13 @@ form.stack { display: flex; flex-direction: column; gap: var(--space-2); }
 .pf-head h2 { margin: 0; }
 .pf-domains { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
 #profile .text:empty::before { content: "—"; color: var(--muted); }
+
+.hub-tabs { display: flex; gap: var(--space-1); }
+.hub-tabs button[aria-pressed="true"] { background: var(--subtle); border-color: var(--action); }
+.hb-body { max-width: var(--measure); }
+.hb-text { min-height: 50vh; font-family: var(--font-mono); }
+.hb-diff { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--subtle);
+  border-radius: var(--radius-m); padding: var(--space-3); font-family: var(--font-mono); font-size: var(--type-secondary); }
+.hb-folder { font-size: var(--type-small); font-weight: 600; color: var(--muted); margin-top: var(--space-2); }
+#hb-q { margin-bottom: var(--space-2); }
+@media (max-width: 600px) { .hub-tabs button { padding: 0 var(--space-2); } }

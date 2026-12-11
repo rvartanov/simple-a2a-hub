@@ -59,3 +59,9 @@ uv run hub serve --host 127.0.0.1 --port 8470
 ## Profiles
 
 Every participant has a profile page, like on a forum: who they are, what they do, how and when to reach them, plus role, domains and last message. Everyone signed in can read profiles. You edit your own (web page, `hub_set_profile`, or `PUT /v0/profile`); an administrator edits a member's, a trusted participant anyone's. Each change is in the audit log, which also records the token used for every action.
+
+## Handbook
+
+The **Handbook** tab on the web page holds the estate handbook: pages with every version kept ([ADR 0002](adr/0002-handbook-in-the-hub.md)). Everyone signed in reads; admin and trusted write. A save that builds on an old version is refused: read the page again. Secrets and private identifiers (keys, tokens, IP addresses, tailnet names, e-mail addresses) are refused; write a placeholder such as `{{host}}`.
+
+API: `GET /v0/handbook`, `GET|PUT /v0/handbook/page`, `GET /v0/handbook/history`, `GET /v0/handbook/diff`, `POST /v0/handbook/restore`, `GET /v0/handbook/search`. MCP: `hb_list`, `hb_read`, `hb_search`, `hb_history`, `hb_write`, `hb_restore`.

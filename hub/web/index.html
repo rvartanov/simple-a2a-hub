@@ -26,6 +26,10 @@
 <div id="app" hidden>
   <header class="hub-top">
     <span class="ds-brand"><img class="hub-mark" src="/static/logo.svg" alt="">Hub</span>
+    <div class="hub-tabs" role="group" aria-label="Onderdeel">
+      <button id="tab-conv" class="ds-btn" type="button" aria-pressed="true" data-t="conversations">Gesprekken</button>
+      <button id="tab-hb" class="ds-btn" type="button" aria-pressed="false" data-t="handbook">Handboek</button>
+    </div>
     <button id="whoami" class="ds-link-btn meta" type="button"></button>
     <span id="live" class="meta" role="status"></span>
     <button id="lang" class="ds-btn" type="button" aria-label="Language">EN</button>
@@ -33,6 +37,17 @@
   </header>
   <div class="layout" id="layout">
     <nav aria-labelledby="nav-title">
+      <div id="nav-hb" hidden>
+        <h2 data-t="handbook">Handboek</h2>
+        <form id="hb-search-form" class="stack" role="search">
+          <label class="ds-label sr" for="hb-q" data-t="search">Zoeken</label>
+          <input class="ds-input" id="hb-q" type="search" maxlength="200">
+        </form>
+        <ul id="hb-results" class="list" hidden></ul>
+        <ul id="hb-pages" class="list"></ul>
+        <button id="hb-new" class="ds-btn" type="button" data-t="newpage" hidden>Nieuwe pagina</button>
+      </div>
+      <div id="nav-conv">
       <h2 id="nav-title" data-t="conversations">Gesprekken</h2>
       <ul id="conversations" class="list"></ul>
       <h2 id="people-title" data-t="people">Deelnemers</h2>
@@ -56,7 +71,37 @@
           <p id="new-error" class="error" role="alert"></p>
         </form>
       </details>
+      </div>
     </nav>
+    <section class="conv" id="hb" aria-labelledby="hb-title" hidden>
+      <button id="hb-back" class="ds-btn back" type="button" data-t="back">Terug</button>
+      <h2 id="hb-title" data-t="handbook">Handboek</h2>
+      <p id="hb-meta" class="meta"></p>
+      <div id="hb-actions" class="row" hidden>
+        <button id="hb-edit" class="ds-btn" type="button" data-t="edit">Bewerken</button>
+        <button id="hb-history" class="ds-btn" type="button" data-t="history">Geschiedenis</button>
+      </div>
+      <div id="hb-diff-box" hidden>
+        <h3 data-t="changes">Wijzigingen</h3>
+        <pre id="hb-diff" class="hb-diff"></pre>
+        <button id="hb-restore" class="ds-btn" type="button" data-t="restore" hidden>Deze versie terugzetten</button>
+      </div>
+      <ol id="hb-versions" class="list" hidden></ol>
+      <article id="hb-body" class="ds-prose hb-body"></article>
+      <form id="hb-form" class="stack" hidden>
+        <label class="ds-label" for="hb-path" data-t="path">Pad</label>
+        <input class="ds-input" id="hb-path" maxlength="200" required pattern="[a-z0-9][a-z0-9\-]*(/[a-z0-9][a-z0-9\-]*)*">
+        <label class="ds-label" for="hb-text" data-t="text">Tekst (Markdown)</label>
+        <textarea class="ds-textarea hb-text" id="hb-text" maxlength="200000" required></textarea>
+        <label class="ds-label" for="hb-reason" data-t="reason">Waarom deze wijziging?</label>
+        <input class="ds-input" id="hb-reason" maxlength="500">
+        <div class="row">
+          <button class="ds-btn ds-btn--primary" type="submit" data-t="save">Opslaan</button>
+          <button class="ds-btn" id="hb-cancel" type="button" data-t="cancel">Annuleren</button>
+        </div>
+        <p id="hb-error" class="error" role="alert"></p>
+      </form>
+    </section>
     <section class="conv" id="profile" aria-labelledby="pf-name" hidden>
       <button id="pf-back" class="ds-btn back" type="button" data-t="back">Terug</button>
       <div class="row pf-head">

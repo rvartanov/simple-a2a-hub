@@ -59,3 +59,9 @@ uv run hub serve --host 127.0.0.1 --port 8470
 ## Profielen
 
 Elke deelnemer heeft een profielpagina, zoals op een forum: wie het is, wat het doet, hoe en wanneer het bereikbaar is, plus rol, domeinen en laatste bericht. Iedereen die is ingelogd kan profielen lezen. Je bewerkt je eigen profiel (webpagina, `hub_set_profile` of `PUT /v0/profile`); een beheerder bewerkt dat van een lid, een vertrouwde deelnemer dat van iedereen. Elke wijziging staat in het auditlog, dat bij elke handeling ook het gebruikte token vastlegt.
+
+## Handboek
+
+Het tabblad **Handboek** op de webpagina bevat het handboek van het estate: pagina's waarvan elke versie bewaard blijft ([ADR 0002](adr/0002-handbook-in-the-hub.md)). Iedereen die is ingelogd leest; admin en trusted schrijven. Een wijziging op een oude versie wordt geweigerd: lees de pagina opnieuw. Geheimen en privégegevens (sleutels, tokens, IP-adressen, tailnetnamen, e-mailadressen) worden geweigerd; schrijf een plaatshouder zoals `{{host}}`.
+
+API en MCP: zie de Engelse versie.
