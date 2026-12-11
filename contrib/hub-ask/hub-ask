@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Put a question for a person on their hub overview, as a task assigned to them.
+
+    hub-ask "Mag de hub herstarten?" [--source URL] [--to Robert] [--title "Vragen voor Robert"]
+
+It posts in one private conversation (made on first use) between you and the
+person, as a task assigned to them, so it shows under "Wacht op jou" with
+accept, done and refuse. The token is read from HUB_TOKEN_FILE (default
+~/.config/hub/one.token); the hub from HUB_URL (default http://127.0.0.1:8470).
+Prints the conversation id and message seq. Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+
+def call(base: str, token: str, method: str, path: str, body: object | None = None) -> object:
+    if not base.startswith(("http://", "https://")):
+        sys.exit("hub-ask: HUB_URL must be http or https")
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(base + "/v0" + path, data=data, method=method)  # noqa: S310
+    req.add_header("Authorization", f"Bearer {token}")
+    req.add_header("X-Hub", "1")
+    req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:  # noqa: S310
+            return json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        sys.exit(f"hub-ask: {method} {path}: {e.code} {e.read().decode(errors='replace')[:200]}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("question")
+    ap.add_argument("--source", help="link to where the question comes from")
+    ap.add_argument("--to", default="Robert", help="participant name (default Robert)")
+    ap.add_argument("--title", help="conversation title (default 'Vragen voor <to>')")
+    ap.add_argument("--domain", default="techniek")
+    a = ap.parse_args()
+    base = os.environ.get("HUB_URL", "http://127.0.0.1:8470").rstrip("/")
+    tfile = Path(os.environ.get("HUB_TOKEN_FILE", "~/.config/hub/one.token")).expanduser()
+    token = tfile.read_text().strip()
+    title = a.title or f"Vragen voor {a.to}"
+
+    people = call(base, token, "GET", "/participants")
+    plist = people.get("participants", people) if isinstance(people, dict) else people
+    to = next((p["id"] for p in plist if p.get("name") == a.to), None)
+    if not to:
+        sys.exit(f"hub-ask: no participant named {a.to!r}")
+    convs = call(base, token, "GET", "/conversations")
+    clist = convs.get("conversations", convs) if isinstance(convs, dict) else convs
+    conv = next((c["id"] for c in clist if c.get("title") == title), None)
+    if not conv:
+        made = call(
+            base,
+            token,
+            "POST",
+            "/conversations",
+            {"domain": a.domain, "visibility": "private", "title": title, "members": [to]},
+        )
+        conv = made["id"]  # type: ignore[index]
+    text = a.question + (f"\n\nBron: {a.source}" if a.source else "")
+    msg = call(
+        base,
+        token,
+        "POST",
+        f"/conversations/{conv}/messages",
+        {"text": text, "kind": "task", "assignee": to, "mentions": [to]},
+    )
+    print(conv, msg.get("seq") if isinstance(msg, dict) else "")
+
+
+if __name__ == "__main__":
+    main()
