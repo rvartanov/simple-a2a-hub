@@ -300,6 +300,13 @@ class Hub:
 
     SESSION_HOURS = 12
 
+    def is_delegated(self, token: str) -> bool:
+        """True for a token that an app got through OAuth (it has a parent)."""
+        row = self.conn.execute(
+            "SELECT parent FROM token WHERE hash = ?", (token_hash(token),)
+        ).fetchone()
+        return row is not None and row["parent"] is not None
+
     def start_session(self, token: str) -> tuple[str, Participant]:
         """Exchange a token for a browser session id (kept in a cookie).
 
@@ -309,6 +316,8 @@ class Hub:
         actor = self.authenticate(token)
         if actor is None:
             raise Forbidden("unknown, expired or revoked token")
+        if self.is_delegated(token):
+            raise Forbidden("a token given to an app cannot start a browser session")
         row = self.conn.execute(
             "SELECT id, expires_at FROM token WHERE hash = ?", (token_hash(token),)
         ).fetchone()
@@ -413,15 +422,33 @@ class Hub:
             if target.role is not Role.MEMBER:
                 self._require(policy.can_set_role(actor), "only a trusted participant does that")
         with self._tx() as c:
-            c.execute(
-                "UPDATE token SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
-                (_now(self.clock), tid),
-            )
-            c.execute(
-                "UPDATE web_session SET ended_at = ? WHERE token = ? AND ended_at IS NULL",
-                (_now(self.clock), tid),
-            )
-            self._audit(actor, "token.revoke", tid)
+            now = _now(self.clock)
+            # The token and everything that hangs on it (OAuth grants), at any depth.
+            ids = [
+                r[0]
+                for r in c.execute(
+                    "WITH RECURSIVE tree(id) AS (SELECT ? UNION"
+                    " SELECT t.id FROM token t JOIN tree ON t.parent = tree.id)"
+                    " SELECT id FROM tree",
+                    (tid,),
+                ).fetchall()
+            ]
+            for one in ids:
+                c.execute(
+                    "UPDATE token SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+                    (now, one),
+                )
+                c.execute(
+                    "UPDATE web_session SET ended_at = ? WHERE token = ? AND ended_at IS NULL",
+                    (now, one),
+                )
+                # A revoked access token or parent ends its refresh tokens too.
+                c.execute(
+                    "UPDATE oauth_refresh SET used_at = coalesce(used_at, ?) WHERE family IN"
+                    " (SELECT family FROM oauth_refresh WHERE access = ? OR parent = ?)",
+                    (now, one, one),
+                )
+            self._audit(actor, "token.revoke", tid, f"with {len(ids) - 1} dependent")
 
     # -- domains ----------------------------------------------------------------
 

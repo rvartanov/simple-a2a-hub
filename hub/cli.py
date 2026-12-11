@@ -19,7 +19,7 @@ from hub import client, wake
 from hub.api import make_app
 from hub.model import Kind, Layer, Role
 from hub.service import LOCAL_OPERATOR, Hub, HubError
-from hub.store import connect
+from hub.store import SchemaTooNewError, connect
 
 DEFAULT_DB = os.environ.get("HUB_DB", "hub.db")
 
@@ -109,6 +109,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return _run(args)
+    except SchemaTooNewError as e:
+        print(
+            f"hub: {e}; use the newer build or restore the backup from before the upgrade",
+            file=sys.stderr,
+        )
+        return 1
     except HubError as e:
         print(f"error: {e.message}", file=sys.stderr)
         return 2

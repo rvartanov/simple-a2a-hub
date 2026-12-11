@@ -362,6 +362,8 @@ def _actor(hub: Hub, environ: Environ, method: str) -> tuple[Participant, Rechec
         actor = hub.authenticate(token)
         if actor is None:
             raise Unauthorized("unknown, expired or revoked token")
+        if hub.is_delegated(token):
+            environ["hub.delegated"] = True
         return actor, lambda h: h.authenticate(token)
     sid = _cookie(environ)
     if sid:
@@ -549,6 +551,12 @@ def make_app(
                     match = pattern.match(path)
                     if match and m == method:
                         body = _read_body(environ) if method in ("POST", "PUT") else {}
+                        if environ.get("hub.delegated") and (
+                            path.endswith("/tokens") or "webhook_url" in body
+                        ):
+                            # An app's grant must not outlive itself: no new tokens,
+                            # no webhooks that keep reporting after the grant ends.
+                            raise Forbidden("not with a token given to an app")
                         return _reply(start, 200, handler(hub, actor, body, query, match.groups()))
                 if any(p.match(path) for _, p, _ in _ROUTES) or stream:
                     return _reply(start, 405, {"error": "method_not_allowed"})

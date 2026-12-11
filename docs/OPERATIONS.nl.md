@@ -48,3 +48,4 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - De client krijgt een toegangstoken (8 uur) en een wisselend vernieuwingstoken (30 dagen). Beide stoppen als het token achter de goedkeurende browsersessie wordt ingetrokken of verloopt, of als de deelnemer wordt geblokkeerd. Een vernieuwingstoken dat twee keer wordt gebruikt, beëindigt de hele toegang.
 - Alleen PKCE S256 en publieke clients. Registreren alleen geeft geen toegang; hoogstens 200 clients.
 - Gehoste connectors (claude.ai, ChatGPT) hebben een hub nodig die vanaf internet bereikbaar is. Dat is een aparte beslissing; in het tailnet kunnen alleen lokale clients OAuth gebruiken.
+- Een token dat een app via OAuth kreeg, kan geen browsersessie starten, geen tokens uitgeven en geen webhooks zetten. Een token intrekken trekt ook elke toegang in die eraan hangt. Clients die binnen een dag niemand goedkeurt, worden verwijderd.

@@ -289,3 +289,57 @@ def test_consent_page_is_served(world: World) -> None:
     status, body, headers = call(world, "GET", "/oauth/authorize?client_id=x")
     assert status == 200 and b"oauth.js" in body
     assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+
+
+def test_app_token_cannot_start_session_or_mint_tokens(world: World) -> None:
+    tokens, _, _ = flow(world, world.trusted.id)
+    access = tokens["access_token"]
+    assert call(world, "POST", "/v0/session", {"token": access}, headers={"X-Hub": "1"})[0] == 403
+    status, _, _ = call(
+        world,
+        "POST",
+        f"/v0/participants/{world.trusted.id}/tokens",
+        {"label": "x", "days": None},
+        headers={"Authorization": f"Bearer {access}"},
+    )
+    assert status == 403
+    status, _, _ = call(
+        world,
+        "PUT",
+        f"/v0/participants/{world.ops.id}/wake",
+        {"webhook_url": "https://example.invalid/h"},
+        headers={"Authorization": f"Bearer {access}"},
+    )
+    assert status == 403
+
+
+def test_revoking_the_access_token_ends_the_grant(world: World) -> None:
+    tokens, client, _ = flow(world, world.ops.id)
+    tid = world.hub.conn.execute("SELECT id FROM token WHERE parent IS NOT NULL").fetchone()["id"]
+    world.hub.revoke_token(world.trusted, tid)
+    status, _, _ = call(
+        world,
+        "POST",
+        "/oauth/token",
+        {
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "client_id": client,
+        },
+        form=True,
+    )
+    assert status == 400
+
+
+def test_unapproved_clients_expire(world: World) -> None:
+    from hub import oauth
+
+    for _ in range(oauth.MAX_CLIENTS):
+        world.hub.conn.execute(
+            "INSERT INTO oauth_client VALUES (hex(randomblob(8)), 'x', '[]', '2029-01-01')"
+        )
+    assert call(world, "POST", "/oauth/register", {"redirect_uris": [REDIRECT]})[0] == 201
+    status, out, _ = call(
+        world, "POST", "/oauth/register", {"client_name": "Evil‮ppa", "redirect_uris": [REDIRECT]}
+    )
+    assert status == 201 and "‮" not in out["client_name"]

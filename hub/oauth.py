@@ -18,6 +18,7 @@ import hashlib
 import json
 import re
 import secrets
+import unicodedata
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode, urlsplit
@@ -112,16 +113,27 @@ class OAuth:
         name = body.get("client_name", "MCP client")
         if not isinstance(name, str) or not name.strip():
             name = "MCP client"
-        name = " ".join(name.split())[:80]
+        name = "".join(ch for ch in name if unicodedata.category(ch) not in ("Cc", "Cf"))
+        name = " ".join(name.split())[:80] or "MCP client"
         method = body.get("token_endpoint_auth_method", "none")
         if method != "none":
             raise OAuthError("invalid_client_metadata", "only public clients (method none)")
-        count = self.hub.conn.execute("SELECT count(*) FROM oauth_client").fetchone()[0]
-        if count >= MAX_CLIENTS:
-            raise OAuthError("invalid_client_metadata", "too many registered clients", 429)
         cid = "oc_" + secrets.token_urlsafe(16)
         now = _ts(self.hub.clock())
+        stale = _ts(self.hub.clock() - timedelta(days=1))
         with self.hub._tx() as c:
+            # Clients nobody approved within a day are dropped, so registering
+            # many cannot block the list for good.
+            c.execute(
+                "DELETE FROM oauth_client WHERE created_at < ? AND id NOT IN"
+                " (SELECT client FROM oauth_code)",
+                (stale,),
+            )
+            pending = c.execute(
+                "SELECT count(*) FROM oauth_client WHERE id NOT IN (SELECT client FROM oauth_code)"
+            ).fetchone()[0]
+            if pending >= MAX_CLIENTS:
+                raise OAuthError("invalid_client_metadata", "too many new clients; try later", 429)
             c.execute(
                 "INSERT INTO oauth_client (id, name, redirect_uris, created_at)"
                 " VALUES (?, ?, ?, ?)",
@@ -151,6 +163,12 @@ class OAuth:
         redirect = q.get("redirect_uri") or (uris[0] if len(uris) == 1 else "")
         if redirect not in uris:
             raise OAuthError("invalid_request", "redirect_uri is not registered for this client")
+        if q.get("response_type", "code") != "code":
+            raise OAuthError("unsupported_response_type", "only response_type=code")
+        if "code_challenge" in q and (
+            q.get("code_challenge_method") != "S256" or not _VERIFIER.fullmatch(q["code_challenge"])
+        ):
+            raise OAuthError("invalid_request", "PKCE S256 required")
         return {
             "client_id": row["id"],
             "client_name": row["name"],
@@ -252,12 +270,19 @@ class OAuth:
             raise OAuthError("invalid_grant", "refresh token was already used")
         if row["expires_at"] <= now:
             raise OAuthError("invalid_grant", "refresh token expired")
+        prev = self.hub.conn.execute(
+            "SELECT revoked_at FROM token WHERE id = ?", (row["access"],)
+        ).fetchone()
+        if prev is None or prev["revoked_at"] is not None:
+            self._revoke_family(row["family"])
+            raise OAuthError("invalid_grant", "this grant was revoked")
         with self.hub._tx() as c:
             done = c.execute(
                 "UPDATE oauth_refresh SET used_at = ? WHERE hash = ? AND used_at IS NULL",
                 (now, row["hash"]),
             ).rowcount
         if not done:
+            self._revoke_family(row["family"])
             raise OAuthError("invalid_grant", "refresh token was already used")
         return self._issue(row["client"], row["participant"], row["parent"], row["family"])
 

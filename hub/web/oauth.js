@@ -2,10 +2,10 @@
 // Consent page for OAuth clients. All server text goes in with textContent.
 const nl = !(navigator.language || "nl").toLowerCase().startsWith("en");
 const T = nl
-  ? { ask: (c, w) => `${c} wil de hub gebruiken als ${w}. Het mag alles lezen en schrijven wat jij mag.`,
+  ? { ask: (c, w) => `Een app die zichzelf "${c}" noemt wil de hub gebruiken als ${w}. Het mag alles lezen en schrijven wat jij mag.`,
       target: (h) => `Na je keuze ga je naar: ${h}`, allow: "Toestaan", deny: "Weigeren",
       signin: "Inloggen", bad: "Dit verzoek klopt niet: ", badtoken: "Dit token werkt niet." }
-  : { ask: (c, w) => `${c} wants to use the hub as ${w}. It may read and write everything you may.`,
+  : { ask: (c, w) => `An app that calls itself "${c}" wants to use the hub as ${w}. It may read and write everything you may.`,
       target: (h) => `After your choice you go to: ${h}`, allow: "Allow", deny: "Deny",
       signin: "Sign in", bad: "This request is not valid: ", badtoken: "This token does not work." };
 const $ = (id) => document.getElementById(id);
@@ -54,7 +54,23 @@ async function start() {
   $("question").textContent = T.ask(info.client_name, me.name);
   $("target").textContent = T.target(info.redirect_host);
   $("ask").hidden = false;
+  armAllow();
 }
+
+// Against click tricks (a page that makes you double-click right where
+// "Allow" appears): the button only works once this page has been visible
+// and in focus for a moment.
+let armTimer = null;
+function armAllow() {
+  $("allow").disabled = true;
+  clearTimeout(armTimer);
+  if (document.visibilityState === "visible" && document.hasFocus()) {
+    armTimer = setTimeout(() => { $("allow").disabled = false; }, 700);
+  }
+}
+document.addEventListener("visibilitychange", armAllow);
+window.addEventListener("focus", armAllow);
+window.addEventListener("blur", () => { clearTimeout(armTimer); $("allow").disabled = true; });
 
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();

@@ -48,3 +48,4 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - The client gets an access token (8 hours) and a rotating refresh token (30 days). Both end when the token behind the approving browser session is revoked or expires, or when the participant is blocked. A refresh token used twice ends the whole grant.
 - Only PKCE S256 and public clients. Registration alone gives no access; at most 200 clients.
 - Hosted connectors (claude.ai, ChatGPT) need the hub to be reachable from the internet. That is a separate decision; on the tailnet only local clients can use OAuth.
+- A token an app got through OAuth cannot start a browser session, issue tokens or set webhooks. Revoking a token also revokes every grant that hangs on it. Clients nobody approved within a day are removed.
