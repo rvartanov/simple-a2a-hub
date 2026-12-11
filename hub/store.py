@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -114,6 +114,33 @@ CREATE TABLE web_session (
     created_at  TEXT NOT NULL,
     expires_at  TEXT NOT NULL,
     ended_at    TEXT
+);
+""",
+    3: """
+ALTER TABLE message ADD COLUMN mentions TEXT NOT NULL DEFAULT '[]';
+DROP TRIGGER message_fixed;
+CREATE TRIGGER message_fixed BEFORE UPDATE OF
+    id, conversation, sender, sender_layer, sender_role, kind, text, reply_to, assignee,
+    created_at, mentions ON message
+BEGIN SELECT RAISE(ABORT, 'messages are fixed'); END;
+
+-- How and for what a participant wants to be woken.
+CREATE TABLE wake_pref (
+    participant    TEXT PRIMARY KEY REFERENCES participant(id),
+    scope          TEXT NOT NULL DEFAULT 'direct' CHECK (scope IN ('direct', 'all')),
+    batch_seconds  INTEGER NOT NULL DEFAULT 0 CHECK (batch_seconds BETWEEN 0 AND 3600),
+    webhook_url    TEXT,
+    webhook_secret TEXT,
+    webhook_cursor INTEGER NOT NULL DEFAULT 0,
+    webhook_due    TEXT,
+    webhook_fails  INTEGER NOT NULL DEFAULT 0,
+    updated_at     TEXT NOT NULL
+);
+
+-- Up to where a participant has seen its inbox.
+CREATE TABLE inbox_seen (
+    participant TEXT PRIMARY KEY REFERENCES participant(id),
+    seq         INTEGER NOT NULL
 );
 """,
 }
