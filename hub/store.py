@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -300,6 +300,17 @@ CREATE VIEW hb_entry_now AS
 SELECT e.* FROM hb_entry e
 WHERE e.version = (SELECT max(version) FROM hb_entry x
                    WHERE x.register = e.register AND x.key = e.key);
+""",
+    10: """
+-- Handbook values: the real text behind {{placeholders}} (host names and the
+-- like, never secrets). Only admin and trusted read them; the rendered copy
+-- for agent accounts fills them in.
+CREATE TABLE hb_value (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """,
 }
 

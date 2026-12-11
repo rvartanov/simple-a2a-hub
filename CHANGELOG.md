@@ -7,6 +7,7 @@
 - Handbook log: every participant logs changes, notes and incidents; admin and trusted record decisions. Kept forever (schema 7), on the web page, `POST|GET /v0/handbook/log` and MCP `hb_log`, `hb_log_read`.
 - Handbook rights: each page has a class (`own`, `domain`, `shared`, `rules`) and an owner; who may change it directly or only propose follows from that. Proposals with line changes, accept, reject and withdraw; house rules (`rules/`, `standards/`, `roles/`) change only through a proposal that a trusted human approves (schema 8). API `/v0/handbook/proposals`, `/v0/handbook/meta`; MCP `hb_propose`, `hb_proposals`, `hb_review`.
 - Registers: typed lists with every version kept (schema 9). Defaults `components`, `access`, `roles` (rules class), `repos` and `waiting`; new registers are defined at run time. Checks show links to blocked participants, missing components or pages, passed review dates, stale checks, components without owner or manual path. `GET /v0/registers/components/order` gives the build order for a bootstrap. API `/v0/registers`, MCP `reg_list`, `reg_write`, `reg_define`, and a Registers view on the web page.
+- Handbook values and export: the real text behind `{{placeholders}}` lives in a values list only admin and trusted see (schema 10; the audit log names the key, never the value). `hub handbook-export DIR` writes pages, registers (Markdown and JSON) and the log with values filled in, for readers without a hub account.
 - A privacy check refuses secrets and private identifiers in handbook text.
 
 ### Changed

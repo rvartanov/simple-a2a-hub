@@ -73,3 +73,7 @@ Wie een pagina mag wijzigen hangt af van de klasse. `own`: de eigenaar; `domain`
 ## Registers
 
 Registers zijn lijsten met vaste velden naast de pagina's: `components` (waaruit het estate bestaat, met afhankelijkheden, installatie, handmatige weg en controle), `access`, `roles`, `repos` en `waiting`. Admin en trusted voegen regels toe; `roles` alleen een trusted mens. `GET /v0/registers/checks` toont wat aandacht nodig heeft; `GET /v0/registers/components/order` de volgorde van opbouwen. Elk onderdeel hoort een handmatige weg te hebben, zodat het estate ook zonder AI draait.
+
+## Waarden en de kopie
+
+Pagina's bevatten `{{plaatshouders}}`; de echte tekst (hostnamen en dergelijke, nooit geheimen) staat in de waardenlijst: `GET|PUT /v0/handbook/values`, alleen admin en trusted. `hub handbook-export MAP` schrijft het handboek met ingevulde waarden naar een nieuwe of lege map: pagina's, registers (Markdown en JSON) en `log.md`. Een sync-script zet die map neer waar agentaccounts alleen lezen.

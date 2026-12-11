@@ -115,6 +115,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--port", type=int, default=8470)
     s.add_argument("--no-webhooks", action="store_true", help="do not send webhook wake-ups")
 
+    ex = sub.add_parser("handbook-export", help="render the handbook to files (values filled in)")
+    ex.add_argument("out", help="new or empty folder")
+
     w = sub.add_parser("webhook", help="set or clear a participant's webhook")
     w.add_argument("name")
     w.add_argument("--url")
@@ -197,6 +200,15 @@ def _run(args: argparse.Namespace) -> int:
         print(f"{args.base.rstrip('/')}/#join={token}")
     elif args.cmd == "revoke":
         hub.revoke_token(op, args.token_id)
+    elif args.cmd == "handbook-export":
+        from pathlib import Path
+
+        from hub import export
+
+        got = export.render(hub, op, Path(args.out))
+        print(f"{got['pages']} pages, {got['registers']} registers")
+        if got["missing"]:
+            print("no value for: " + ", ".join(got["missing"]), file=sys.stderr)
     elif args.cmd == "webhook":
         pid = hub.find_participant(args.name).id
         if args.clear:

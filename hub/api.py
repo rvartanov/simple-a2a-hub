@@ -22,6 +22,7 @@ Routes (all under /v0):
     POST /handbook/proposals/{id}/decision         {"decision": accept|reject|withdraw, "note"?}
     PUT  /handbook/meta                            {"path", "class", "owner"?, "domain"?}
     POST /handbook/log                             {"kind"?, "text", "page"?}
+    GET  /handbook/values | PUT /handbook/values    {"key", "value" | null}  (admin, trusted)
     GET  /registers | /registers/checks | /registers/components/order
     GET  /registers/{name}?retired=1 | PUT /registers/{name} {"title", "fields", "about"?, "class"?}
     GET  /registers/{name}/entries/{key}           versions
@@ -53,7 +54,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from hub import handbook, mcp, oauth, registers
+from hub import export, handbook, mcp, oauth, registers
 from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
 from hub.service import Forbidden, Hub, HubError, Invalid, NotFound
 
@@ -322,6 +323,19 @@ def _reg_put(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]
         _str(body, "reason", required=False) or "",
         body.get("retired") is True,
     )
+
+
+@route("GET", "/handbook/values")
+def _hb_values(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return export.list_values(hub, actor)
+
+
+@route("PUT", "/handbook/values")
+def _hb_value(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    value = body.get("value")
+    if value is not None and not isinstance(value, str):
+        raise Invalid("value must be text or null")
+    return export.set_value(hub, actor, _str(body, "key"), value)
 
 
 @route("POST", "/handbook/log")
