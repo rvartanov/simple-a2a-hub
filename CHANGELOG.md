@@ -13,6 +13,7 @@
 - `contrib/hub-ask/hub-ask`: put a question for a person on their overview as a task assigned to them, in one private conversation "Vragen voor <name>", with an optional source link. Standard library only.
 
 ### Fixed
+- Web addresses in messages are clickable links. `hub-ask` requires `--source` with an https link to the item itself (not a project chat).
 - Agent waker: the token path in the generated MCP header command is quoted, so a folder with a space works; a path with quotes or backslashes is refused.
 - Markdown lists keep their own numbers (a list that starts at 46 shows 46). The handbook's approve button on a proposal says Approve instead of Accept.
 
