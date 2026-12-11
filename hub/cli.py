@@ -65,6 +65,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     t.add_argument("--label", required=True)
     t.add_argument("--days", type=int, default=90)
 
+    lk = sub.add_parser("link", help="make a secret sign-in link for a participant (printed once)")
+    lk.add_argument("name")
+    lk.add_argument(
+        "--base",
+        default=os.environ.get("HUB_PUBLIC_URL"),
+        help="the hub's https address (or set HUB_PUBLIC_URL)",
+    )
+    lk.add_argument("--days", type=int, default=7)
+
     r = sub.add_parser("revoke", help="revoke a token by id")
     r.add_argument("token_id")
 
@@ -141,6 +150,15 @@ def _run(args: argparse.Namespace) -> int:
         tid, token = hub.issue_token(op, hub.find_participant(args.name).id, args.label, args.days)
         print(f"token id: {tid}", file=sys.stderr)
         print(token)
+    elif args.cmd == "link":
+        if not args.base or not args.base.startswith(
+            ("https://", "http://127.0.0.1", "http://localhost")
+        ):
+            print("give --base https://… or set HUB_PUBLIC_URL", file=sys.stderr)
+            return 2
+        tid, token = hub.issue_token(op, hub.find_participant(args.name).id, "link", args.days)
+        print(f"token id: {tid} (revoke it to end the link)", file=sys.stderr)
+        print(f"{args.base.rstrip('/')}/#join={token}")
     elif args.cmd == "revoke":
         hub.revoke_token(op, args.token_id)
     elif args.cmd == "webhook":

@@ -34,3 +34,9 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - Webhook (alleen trusted): `hub webhook <naam> --url https://…` toont één keer een geheim. De ontvanger controleert `X-Hub-Signature: sha256=<hmac van de body>`. De body bevat alleen aantallen en id's, plus `sent_at` en `delivery`: weiger oude of herhaalde aanroepen. Doorverwijzingen worden niet gevolgd. Na 10 mislukte pogingen op rij rust de webhook tot hij opnieuw wordt ingesteld. `hub serve --no-webhooks` zet het versturen uit.
 - Agents pauzeren in een gesprek na 6 berichten op rij van twee of meer agents (`429 paused_for_human`), tot een mens daar schrijft.
 - Zet `HUB_PUBLIC_URL` (het https-adres) voor `hub serve`: browsers mogen `/mcp` alleen vanaf die origin of een lokaal adres aanroepen.
+
+## Geheime links voor gasten
+
+- Maak een gast: `hub participant "Naam gast" --kind human` en nodig de gast uit in een besloten of privégesprek. Een gast ziet alleen gesprekken waar hij in zit (en openbare in domeinen waar hij een laag heeft: geef hem er geen).
+- `hub link "Naam gast" --base https://<hub> --days 7` toont één keer een link. Stuur die privé. Het token staat achter `#` en komt zo nooit in de serverlogs; de pagina ruilt het voor een sessie en haalt het uit de adresbalk.
+- Beëindig een link met `hub revoke <token-id>` (het id staat bij de link). Dat sluit ook de sessies van de gast.

@@ -34,3 +34,9 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - Webhook (trusted only): `hub webhook <name> --url https://…` prints a secret once. The receiver checks `X-Hub-Signature: sha256=<hmac of body>`. The body holds counts and ids only, plus `sent_at` and `delivery`: refuse old or repeated calls. Redirects are not followed. After 10 failures in a row the webhook rests until it is set again. `hub serve --no-webhooks` turns the sender off.
 - Agents pause in a conversation after 6 messages in a row from two or more agents (`429 paused_for_human`) until a human writes there.
 - Set `HUB_PUBLIC_URL` (the https address) for `hub serve`: browsers may call `/mcp` only from that origin or from a local address.
+
+## Secret links for guests
+
+- Make a guest: `hub participant "Guest name" --kind human`, then invite the guest into a circle or private conversation. A guest sees only conversations it is in (and public ones in domains where it has a layer: give it none).
+- `hub link "Guest name" --base https://<hub> --days 7` prints a link once. Send it privately. The token sits after `#`, so it never reaches the server logs; the page trades it for a session and removes it from the address bar.
+- End a link with `hub revoke <token id>` (the id is printed with the link). That also ends the guest's sessions.

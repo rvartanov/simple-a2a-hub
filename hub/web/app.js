@@ -14,7 +14,7 @@ const T = {
     trusted: "vertrouwd", admin: "platformbeheerder", member: "lid",
     open: "open", accepted: "aangenomen", done: "klaar", refused: "geweigerd",
     accept: "Aannemen", finish: "Klaar", refuse: "Weigeren", task: "Opdracht voor",
-    question: "Vraag", badtoken: "Dit token werkt niet.", empty: "Nog geen berichten.",
+    question: "Vraag", badtoken: "Dit token werkt niet.", badlink: "Deze link werkt niet (meer).", empty: "Nog geen berichten.",
     live: "live", offline: "verbinding weg, opnieuw verbinden…",
     https: "Inloggen werkt alleen via HTTPS.",
   },
@@ -29,7 +29,7 @@ const T = {
     trusted: "trusted", admin: "platform admin", member: "member",
     open: "open", accepted: "accepted", done: "done", refused: "refused",
     accept: "Accept", finish: "Done", refuse: "Refuse", task: "Task for",
-    question: "Question", badtoken: "This token does not work.", empty: "No messages yet.",
+    question: "Question", badtoken: "This token does not work.", badlink: "This link does not work (any more).", empty: "No messages yet.",
     live: "live", offline: "connection lost, reconnecting…",
     https: "Signing in only works over HTTPS.",
   },
@@ -317,5 +317,19 @@ $("invite-btn").addEventListener("click", async () => {
   }
 });
 
+// A secret link carries the token after "#join=". The part after "#" never
+// reaches the server or its logs; we trade it for a session and wipe it from
+// the address bar and history at once.
+async function joinFromLink() {
+  const m = location.hash.match(/^#join=(hub_[A-Za-z0-9_-]{20,})$/);
+  if (!m) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  try {
+    await api("POST", "/v0/session", { token: m[1] });
+  } catch {
+    $("login-error").textContent = t("badlink");
+  }
+}
+
 applyLang();
-boot();
+joinFromLink().finally(boot);

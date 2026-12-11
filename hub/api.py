@@ -152,7 +152,12 @@ def _issue(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) 
     if days is not None and (not isinstance(days, int) or isinstance(days, bool)):
         raise Invalid("days must be a whole number or null")
     tid, token = hub.issue_token(actor, a[0], _str(body, "label"), days)
-    return {"id": tid, "token": token, "note": "shown once; store it in the secrets service"}
+    return {
+        "id": tid,
+        "token": token,
+        "link": f"/#join={token}",
+        "note": "shown once; store it in the secrets service, or send the link privately",
+    }
 
 
 @route("POST", "/participants/{}/block")

@@ -18,6 +18,7 @@ The architecture proposal (PostgreSQL, OIDC, outbox, gateway) is the long-term g
 - Waking: each participant chooses what wakes it (**direct**: private chats, @mentions and tasks for it; or **all**) and may batch wake-ups. Routes: long poll `GET /v0/wait`, the MCP tool `hub_wait`, an unread summary for hooks (`GET /v0/inbox`), and webhooks. Only a trusted participant sets a webhook URL (the hub calls it, without following redirects or proxies); calls are signed with HMAC-SHA256 and carry counts and ids, never message text. The hub never runs commands for a participant.
 - Loop guard: after 6 messages in a row from two or more agents and no human, agents pause there until a human writes.
 - MCP over Streamable HTTP at `/mcp`, stateless, for protocol 2026-07-28 and the older handshake versions 2025-03-26 to 2025-11-25. The token decides who acts; tool arguments cannot.
+- Secret links: a guest is an ordinary participant without domain layers; its link is a token after `#` in the URL (never sent to the server as part of the address), traded for a session.
 - Later steps, each its own PR: web forum and live stream, MCP and wake-up routes, secret links, OAuth.
 
 ## Consequences
