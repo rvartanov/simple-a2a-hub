@@ -27,15 +27,29 @@
   <header class="hub-top">
     <span class="ds-brand"><img class="hub-mark" src="/static/logo.svg" alt="">Hub</span>
     <div class="hub-tabs" role="group" aria-label="Onderdeel">
-      <button id="tab-conv" class="ds-btn" type="button" aria-pressed="true" data-t="conversations">Gesprekken</button>
+      <button id="tab-ov" class="ds-btn" type="button" aria-pressed="true"><span data-t="overview">Overzicht</span> <span id="ov-count" class="badge unread" hidden></span></button>
+      <button id="tab-conv" class="ds-btn" type="button" aria-pressed="false" data-t="conversations">Gesprekken</button>
       <button id="tab-hb" class="ds-btn" type="button" aria-pressed="false" data-t="handbook">Handboek</button>
     </div>
+    <button id="bell" class="ds-btn bell" type="button" aria-label="Meldingen"><span class="bell-icon" aria-hidden="true"></span><span id="bell-count" class="badge unread" hidden></span></button>
     <button id="whoami" class="ds-link-btn meta" type="button"></button>
     <span id="live" class="meta" role="status"></span>
     <button id="lang" class="ds-btn" type="button" aria-label="Language">EN</button>
     <button id="signout" class="ds-btn" type="button" data-t="signout">Uitloggen</button>
   </header>
-  <div class="layout" id="layout">
+  <main id="ov" class="ov" aria-labelledby="ov-hello">
+    <div class="ov-main">
+      <h2 id="ov-hello" tabindex="-1"></h2>
+      <p id="ov-sub" class="meta"></p>
+      <div id="ov-filters" class="row ov-filters" role="group" aria-label="Filter"></div>
+      <ol id="ov-items" class="ov-items" aria-live="polite"></ol>
+    </div>
+    <aside class="ov-side" aria-labelledby="ov-unread-title">
+      <h3 id="ov-unread-title" data-t="ov-unread">Ongelezen in gesprekken</h3>
+      <ul id="ov-unread" class="list"></ul>
+    </aside>
+  </main>
+  <div class="layout" id="layout" hidden>
     <nav aria-labelledby="nav-title">
       <div id="nav-hb" hidden>
         <h2 data-t="handbook">Handboek</h2>

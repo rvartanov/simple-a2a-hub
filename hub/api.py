@@ -54,7 +54,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from hub import export, handbook, mcp, oauth, registers, wake
+from hub import attention, export, handbook, mcp, oauth, registers, wake
 from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
 from hub.service import Forbidden, Hub, HubError, Invalid, NotFound
 
@@ -530,6 +530,34 @@ def _wake_other(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, .
     return _set_wake(hub, actor, a[0], body)
 
 
+# -- overview: what waits for you ---------------------------------------------------
+
+
+@route("GET", "/attention")
+def _attention(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return attention.overview(hub, actor)
+
+
+@route("POST", "/attention/act")
+def _attention_act(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return attention.act(
+        hub,
+        actor,
+        _str(body, "item"),
+        _str(body, "action"),
+        _str(body, "seen", required=False),
+    )
+
+
+@route("POST", "/conversations/{}/read")
+def _conv_read(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    up_to = body.get("up_to")
+    if up_to is not None and (not isinstance(up_to, int) or isinstance(up_to, bool)):
+        raise Invalid("up_to must be a whole number")
+    attention.mark_read(hub, actor, a[0], up_to)
+    return {"ok": True}
+
+
 # -- wake routes (docs/adr/0003) ---------------------------------------------------
 
 
@@ -636,6 +664,8 @@ _STATIC = {
     "/static/md.js": ("md.js", "text/javascript; charset=utf-8"),
     "/static/handbook.js": ("handbook.js", "text/javascript; charset=utf-8"),
     "/static/registers.js": ("registers.js", "text/javascript; charset=utf-8"),
+    "/static/overview.js": ("overview.js", "text/javascript; charset=utf-8"),
+    "/static/icons/bell.svg": ("icons/bell.svg", "image/svg+xml"),
     # The vendored design system (see web/ds/DESIGN-SYSTEM-VERSION).
     "/static/ds/tokens.css": ("ds/tokens.css", "text/css; charset=utf-8"),
     "/static/ds/base.css": ("ds/base.css", "text/css; charset=utf-8"),

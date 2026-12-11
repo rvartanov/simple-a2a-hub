@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -350,6 +350,25 @@ SELECT 'wr_' || lower(hex(randomblob(8))), participant, 'webhook', webhook_url, 
     updated_at, updated_at
 FROM wake_pref WHERE webhook_url IS NOT NULL;
 UPDATE wake_pref SET webhook_url = NULL, webhook_secret = NULL;
+""",
+    12: """
+-- Read markers per conversation (the web page marks a conversation read when it
+-- is opened) and items set aside with "Later" on the overview.
+CREATE TABLE conv_read (
+    participant  TEXT NOT NULL REFERENCES participant(id),
+    conversation TEXT NOT NULL REFERENCES conversation(id),
+    seq          INTEGER NOT NULL,
+    PRIMARY KEY (participant, conversation)
+);
+-- Everything that exists now counts as read, so nobody starts with a backlog.
+INSERT INTO conv_read (participant, conversation, seq)
+SELECT p.id, c.id, (SELECT coalesce(max(seq), 0) FROM message) FROM participant p, conversation c;
+CREATE TABLE attention_later (
+    participant TEXT NOT NULL REFERENCES participant(id),
+    item        TEXT NOT NULL,
+    until       TEXT NOT NULL,
+    PRIMARY KEY (participant, item)
+);
 """,
 }
 

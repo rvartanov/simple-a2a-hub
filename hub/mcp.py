@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from typing import Any
 
-from hub import __version__, handbook, registers, wake
+from hub import __version__, attention, handbook, registers, wake
 from hub.model import Kind, MessageKind, Participant, TaskStatus, Visibility
 from hub.service import Hub, HubError
 
@@ -435,6 +435,31 @@ TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "hub_attention",
+        "description": (
+            "What waits for you, most urgent first: proposals and wake routes to decide, "
+            "conversations with messages for you, your open tasks and (for the decider) the "
+            "waiting register, plus unread counts. Each item lists its actions."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "hub_attention_act",
+        "description": (
+            "Do one action on an item from hub_attention: accept, reject, approve, refuse, read, "
+            "done, close or later (hide until 08:00). Uses your own rights."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "required": ["item", "action"],
+            "properties": {
+                "item": _s("item id from hub_attention, like proposal:<id>"),
+                "action": _s("one of the item's actions, or later"),
+                "seen": _s("for approve on a route: the url you checked"),
+            },
+        },
+    },
 ]
 
 
@@ -699,6 +724,13 @@ def _call_tool(
         if action == "test":
             return wake.test_route(hub, actor, rid)
         raise McpError(INVALID_PARAMS, "unknown action")
+    if name == "hub_attention":
+        return attention.overview(hub, actor)
+    if name == "hub_attention_act":
+        return attention.act(
+            hub, actor, _arg(args, "item", str), _arg(args, "action", str),
+            _arg(args, "seen", str, False),
+        )  # fmt: skip
     raise McpError(INVALID_PARAMS, f"unknown tool {name}")
 
 

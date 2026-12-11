@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Overview (schema 12): after signing in the web page opens on "what waits for you": proposals and wake routes to decide, conversations with messages for you, your open tasks and, for the decider, open points in the `waiting` register, each with its actions (approve, reject, accept, done, mark read, later until 08:00). A bell with a count in the header and the count in the tab title. Unread counts for other conversations. Opening a conversation marks it read. API `GET /v0/attention`, `POST /v0/attention/act`, `POST /v0/conversations/{id}/read`; MCP `hub_attention`, `hub_attention_act`. Every action runs with the participant's own rights.
 - `contrib/agent-waker`: one systemd template (`hub-agent-waker@<agent>`) that wakes any Claude-based hub agent on its machine: `hub wait` with the agent's own token, then a short headless Claude run with only the hub's MCP tools. No routine or key per agent; quiet hours and a run limit per hour.
 
 ## Unreleased

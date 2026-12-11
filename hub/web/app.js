@@ -3,9 +3,12 @@
 "use strict";
 import { formatDateTime, formatDay } from "/static/ds/i18n.js";
 import { initHandbook } from "/static/handbook.js";
+import { initOverview } from "/static/overview.js";
+let overview = null;
 
 const T = {
   nl: {
+    overview: "Overzicht", notifications: "Meldingen", "ov-hello": "Goedemiddag,", "ov-hello-m": "Goedemorgen,", "ov-hello-e": "Goedenavond,", "ov-hello-n": "Goedenacht,", "ov-sub-n": "Er wacht {n} op jou.", "ov-sub-0": "Er wacht niets op jou.", "ov-f-all": "Alles", "ov-f-decide": "Beslissen", "ov-f-mention": "Aan jou", "ov-f-task": "Taken", "ov-f-waiting": "Wacht op jou", "ov-proposal": "Voorstel", "ov-route": "Wekroute", "ov-foryou": "Bericht aan jou", "ov-foryou-n": "berichten aan jou", "ov-task": "Opdracht", "ov-waiting": "Openstaand punt", "ov-change-to": "Wijziging van", "ov-view": "Bekijken", "ov-open": "Openen", "ov-read": "Gelezen", "ov-close": "Afronden", "ov-later": "Later", "accept-task": "Aannemen", "refuse-route": "Weigeren", approve: "Goedkeuren", "ov-did-accept": "Gedaan.", "ov-did-reject": "Afgewezen.", "ov-did-approve": "Goedgekeurd.", "ov-did-refuse": "Geweigerd.", "ov-did-read": "Gelezen.", "ov-did-done": "Klaar.", "ov-did-close": "Afgerond.", "ov-did-later": "Morgen om 8 uur terug.", "ov-empty": "Niets dat op jou wacht.", "ov-unread": "Ongelezen in gesprekken", "ov-noother": "Alles gelezen.",
     skip: "Naar berichten", back: "Terug", handbook: "Handboek", registers: "Registers", register: "register", checks: "Controles", key: "Sleutel", noentries: "Nog geen regels.", addentry: "Nieuwe regel", retire: "Buiten gebruik", commas: "met komma's", allgood: "Niets te melden.", propose: "Voorstel doen", proposals: "Voorstellen", proposal: "Voorstel", openproposals: "open voorstellen", noproposals: "Geen open voorstellen.", accept: "Goedkeuren", reject: "Afwijzen", withdraw: "Intrekken", status_open: "open", status_accepted: "goedgekeurd", status_rejected: "afgewezen", status_withdrawn: "ingetrokken", log: "Logboek", kind_note: "notitie", kind_change: "wijziging", kind_decision: "besluit", kind_incident: "incident", nolog: "Nog niets in het logboek.", search: "Zoeken", newpage: "Nieuwe pagina", history: "Geschiedenis", changes: "Wijzigingen", restore: "Deze versie terugzetten", path: "Pad", text: "Tekst (Markdown)", reason: "Waarom deze wijziging?", cancel: "Annuleren", version: "versie", oldversion: "oude versie, nu", nopages: "Nog geen pagina's.", nohits: "Niets gevonden.", nochange: "Geen verschil.", firstversion: "Eerste versie.", people: "Deelnemers", "pf-domains": "Domeinen", "pf-about": "Over", "pf-contact": "Bereikbaar", "pf-about-edit": "Wie ben je en wat doe je?", "pf-contact-edit": "Hoe en wanneer ben je bereikbaar?", save: "Opslaan", edit: "Bewerken", saved: "Opgeslagen.", human: "mens", agent: "agent", since: "lid sinds", lastmsg: "laatste bericht", blocked: "geblokkeerd", nodomains: "Geen domeinen.", token: "Token", signin: "Inloggen", signout: "Uitloggen",
     conversations: "Gesprekken", newconv: "Nieuw gesprek", domain: "Domein", visibility: "Soort",
     public: "Openbaar", circle: "Besloten kring", private: "Privé", title: "Titel",
@@ -21,6 +24,7 @@ const T = {
     https: "Inloggen werkt alleen via HTTPS.",
   },
   en: {
+    overview: "Overview", notifications: "Notifications", "ov-hello": "Good afternoon,", "ov-hello-m": "Good morning,", "ov-hello-e": "Good evening,", "ov-hello-n": "Hello,", "ov-sub-n": "{n} things wait for you.", "ov-sub-0": "Nothing waits for you.", "ov-f-all": "All", "ov-f-decide": "Decide", "ov-f-mention": "For you", "ov-f-task": "Tasks", "ov-f-waiting": "Waiting on you", "ov-proposal": "Proposal", "ov-route": "Wake route", "ov-foryou": "Message for you", "ov-foryou-n": "messages for you", "ov-task": "Task", "ov-waiting": "Open point", "ov-change-to": "Change to", "ov-view": "View", "ov-open": "Open", "ov-read": "Mark read", "ov-close": "Close", "ov-later": "Later", "accept-task": "Accept", "refuse-route": "Refuse", approve: "Approve", "ov-did-accept": "Done.", "ov-did-reject": "Rejected.", "ov-did-approve": "Approved.", "ov-did-refuse": "Refused.", "ov-did-read": "Read.", "ov-did-done": "Done.", "ov-did-close": "Closed.", "ov-did-later": "Back tomorrow at 8.", "ov-empty": "Nothing waits for you.", "ov-unread": "Unread in conversations", "ov-noother": "All read.",
     skip: "Skip to messages", back: "Back", handbook: "Handbook", registers: "Registers", register: "register", checks: "Checks", key: "Key", noentries: "No entries yet.", addentry: "New entry", retire: "Retire", commas: "comma separated", allgood: "Nothing to report.", propose: "Propose a change", proposals: "Proposals", proposal: "Proposal", openproposals: "open proposals", noproposals: "No open proposals.", accept: "Accept", reject: "Reject", withdraw: "Withdraw", status_open: "open", status_accepted: "accepted", status_rejected: "rejected", status_withdrawn: "withdrawn", log: "Log", kind_note: "note", kind_change: "change", kind_decision: "decision", kind_incident: "incident", nolog: "Nothing in the log yet.", search: "Search", newpage: "New page", history: "History", changes: "Changes", restore: "Restore this version", path: "Path", text: "Text (Markdown)", reason: "Why this change?", cancel: "Cancel", version: "version", oldversion: "old version, now", nopages: "No pages yet.", nohits: "Nothing found.", nochange: "No difference.", firstversion: "First version.", people: "Participants", "pf-domains": "Domains", "pf-about": "About", "pf-contact": "How to reach", "pf-about-edit": "Who are you and what do you do?", "pf-contact-edit": "How and when can people reach you?", save: "Save", edit: "Edit", saved: "Saved.", human: "human", agent: "agent", since: "member since", lastmsg: "last message", blocked: "blocked", nodomains: "No domains.", token: "Token", signin: "Sign in", signout: "Sign out",
     conversations: "Conversations", newconv: "New conversation", domain: "Domain",
     visibility: "Kind", public: "Public", circle: "Closed circle", private: "Private",
@@ -54,7 +58,7 @@ function applyLang() {
   document.documentElement.lang = lang;
   $("lang").textContent = lang === "nl" ? "EN" : "NL";
   document.querySelectorAll("[data-t]").forEach((n) => { n.textContent = t(n.dataset.t); });
-  if (state.me) { renderMe(); renderNav(); renderPeople(); if (state.current) openConv(state.current.id); if (state.profile) openProfile(state.profile); }
+  if (state.me) { if (overview) overview.refresh(); renderMe(); renderNav(); renderPeople(); if (state.current) openConv(state.current.id); if (state.profile) openProfile(state.profile); }
 }
 
 async function api(method, path, body) {
@@ -236,6 +240,7 @@ async function openConv(id) {
   if (!messages.length) list.append(el("li", t("empty"), "meta"));
   for (const m of messages) { state.shown.add(m.seq); list.append(renderMessage(m)); }
   list.scrollTop = list.scrollHeight;
+  if (messages.length) api("POST", `/v0/conversations/${id}/read`, { up_to: messages[messages.length - 1].seq }).then(() => overview && overview.nudge()).catch(() => {});
   $("composer").hidden = false;
   fillPeople($("assignee"), conv.visibility === "public" ? null : await api("GET", `/v0/conversations/${id}/members`));
   $("invite-box").hidden = conv.visibility !== "circle";
@@ -255,9 +260,11 @@ function fillPeople(select, only) {
 
 function onLive(m) {
   state.lastSeq = Math.max(state.lastSeq, m.seq);
+  if (overview && m.sender !== state.me.id) overview.nudge();
   if (state.current && m.conversation === state.current.id) {
     if (state.shown.has(m.seq)) return;
     state.shown.add(m.seq);
+    api("POST", `/v0/conversations/${m.conversation}/read`, { up_to: m.seq }).catch(() => {});
     const list = $("messages");
     if (list.firstChild && list.firstChild.classList.contains("meta")) list.replaceChildren();
     list.append(renderMessage(m));
@@ -324,6 +331,7 @@ async function boot() {
   state.lastSeq = state.me.last_seq || 0;
   renderMe();
   connectLive();
+  overview.show();
 }
 
 $("login-form").addEventListener("submit", async (e) => {
@@ -449,5 +457,6 @@ async function joinFromLink() {
 }
 
 initHandbook({ $, el, t, api, name, state });
+overview = initOverview({ $, el, t, api, name, state, openConv });
 applyLang();
 joinFromLink().finally(boot);
