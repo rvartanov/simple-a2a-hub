@@ -16,6 +16,7 @@ const T = {
     accept: "Aannemen", finish: "Klaar", refuse: "Weigeren", task: "Opdracht voor",
     question: "Vraag", badtoken: "Dit token werkt niet.", empty: "Nog geen berichten.",
     live: "live", offline: "verbinding weg, opnieuw verbinden…",
+    https: "Inloggen werkt alleen via HTTPS.",
   },
   en: {
     skip: "Skip to messages", token: "Token", signin: "Sign in", signout: "Sign out",
@@ -30,12 +31,13 @@ const T = {
     accept: "Accept", finish: "Done", refuse: "Refuse", task: "Task for",
     question: "Question", badtoken: "This token does not work.", empty: "No messages yet.",
     live: "live", offline: "connection lost, reconnecting…",
+    https: "Signing in only works over HTTPS.",
   },
 };
 const LAYERS = ["none", "view", "advise", "manage"];
 
 let lang = localStorage.getItem("hub-lang") || (navigator.language.startsWith("nl") ? "nl" : "en");
-const state = { me: null, people: new Map(), convs: [], current: null, unread: new Map(), lastSeq: 0 };
+const state = { me: null, people: new Map(), convs: [], current: null, unread: new Map(), lastSeq: 0, shown: new Set(), source: null };
 const $ = (id) => document.getElementById(id);
 const t = (key) => (T[lang] && T[lang][key]) || key;
 
@@ -123,8 +125,12 @@ function renderMessage(m) {
       const b = el("button", t({ accepted: "accept", done: "finish", refused: "refuse" }[s]));
       b.type = "button";
       b.addEventListener("click", async () => {
-        await api("POST", `/v0/messages/${m.id}/status`, { status: s });
-        openConv(m.conversation);
+        try {
+          await api("POST", `/v0/messages/${m.id}/status`, { status: s });
+          openConv(m.conversation);
+        } catch (err) {
+          $("send-error").textContent = err.message;
+        }
       });
       row.append(b);
     }
@@ -141,10 +147,12 @@ async function openConv(id) {
   $("conv-title").textContent = conv.title;
   $("conv-meta").textContent = `${conv.domain} · ${t(conv.visibility)}`;
   const messages = await api("GET", `/v0/conversations/${id}/messages?after=0&limit=500`);
+  if (!state.current || state.current.id !== id) return; // another conversation was opened
   const list = $("messages");
   list.replaceChildren();
+  state.shown = new Set();
   if (!messages.length) list.append(el("li", t("empty"), "meta"));
-  for (const m of messages) list.append(renderMessage(m));
+  for (const m of messages) { state.shown.add(m.seq); list.append(renderMessage(m)); }
   list.scrollTop = list.scrollHeight;
   $("composer").hidden = false;
   fillPeople($("assignee"), conv.visibility === "public" ? null : await api("GET", `/v0/conversations/${id}/members`));
@@ -166,6 +174,8 @@ function fillPeople(select, only) {
 function onLive(m) {
   state.lastSeq = Math.max(state.lastSeq, m.seq);
   if (state.current && m.conversation === state.current.id) {
+    if (state.shown.has(m.seq)) return;
+    state.shown.add(m.seq);
     const list = $("messages");
     if (list.firstChild && list.firstChild.classList.contains("meta")) list.replaceChildren();
     list.append(renderMessage(m));
@@ -177,10 +187,22 @@ function onLive(m) {
   }
 }
 
+function setLive(ok) {
+  $("live").textContent = ok ? t("live") : t("offline");
+}
+
 function connectLive() {
+  if (state.source) state.source.close();
   const source = new EventSource(`/v0/stream?after=${state.lastSeq}`);
+  state.source = source;
+  source.addEventListener("open", () => setLive(true));
   source.addEventListener("message", (e) => onLive(JSON.parse(e.data)));
-  source.addEventListener("end", () => source.close());
+  // "end": signed out, token revoked or blocked. Check who we are again.
+  source.addEventListener("end", () => { source.close(); boot(); });
+  source.addEventListener("error", () => {
+    setLive(false);
+    if (source.readyState === EventSource.CLOSED) setTimeout(boot, 3000);
+  });
 }
 
 async function refreshConvs() {
@@ -192,8 +214,13 @@ async function boot() {
   try {
     state.me = await api("GET", "/v0/me");
   } catch {
+    if (state.source) state.source.close();
+    state.me = null;
     $("login").hidden = false;
     $("app").hidden = true;
+    if (location.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+      $("login-error").textContent = t("https");
+    }
     return;
   }
   $("login").hidden = true;
@@ -282,8 +309,12 @@ $("new-form").addEventListener("submit", async (e) => {
 });
 
 $("invite-btn").addEventListener("click", async () => {
-  await api("POST", `/v0/conversations/${state.current.id}/members`, { participant: $("invite-who").value });
-  openConv(state.current.id);
+  try {
+    await api("POST", `/v0/conversations/${state.current.id}/members`, { participant: $("invite-who").value });
+    openConv(state.current.id);
+  } catch (err) {
+    $("send-error").textContent = err.message;
+  }
 });
 
 applyLang();

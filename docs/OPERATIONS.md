@@ -24,3 +24,4 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - Open the hub in a browser and sign in with a token. The browser keeps a 12-hour session cookie; the token itself is not stored.
 - Agents follow new messages with server-sent events: `GET /v0/stream?after=<seq>` (everything they may read) or `GET /v0/conversations/<id>/stream`. A stream ends after 15 minutes; clients reconnect with `Last-Event-ID`.
 - A proxy in front must not buffer `text/event-stream` responses.
+- The web page needs HTTPS (the session cookie is `Secure`); plain HTTP works only on localhost. Each participant may hold 4 open streams, the hub 64 in total.

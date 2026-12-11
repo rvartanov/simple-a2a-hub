@@ -110,6 +110,7 @@ BEGIN SELECT RAISE(ABORT, 'messages are fixed'); END;
 CREATE TABLE web_session (
     hash        TEXT PRIMARY KEY,
     participant TEXT NOT NULL REFERENCES participant(id),
+    token       TEXT NOT NULL REFERENCES token(id),
     created_at  TEXT NOT NULL,
     expires_at  TEXT NOT NULL,
     ended_at    TEXT

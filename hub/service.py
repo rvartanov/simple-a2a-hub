@@ -274,42 +274,48 @@ class Hub:
     SESSION_HOURS = 12
 
     def start_session(self, token: str) -> tuple[str, Participant]:
-        """Exchange a token for a browser session id (kept in a cookie)."""
+        """Exchange a token for a browser session id (kept in a cookie).
+
+        The session is bound to the token: it ends when the token is revoked or
+        expires, and never lives longer than the token.
+        """
         actor = self.authenticate(token)
         if actor is None:
             raise Forbidden("unknown, expired or revoked token")
+        row = self.conn.execute(
+            "SELECT id, expires_at FROM token WHERE hash = ?", (token_hash(token),)
+        ).fetchone()
         sid = secrets.token_urlsafe(32)
-        expires = (self.clock() + timedelta(hours=self.SESSION_HOURS)).astimezone(UTC)
+        expires = (
+            (self.clock() + timedelta(hours=self.SESSION_HOURS))
+            .astimezone(UTC)
+            .strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+        )
+        if row["expires_at"] is not None:
+            expires = min(expires, row["expires_at"])
         with self._tx() as c:
             c.execute(
-                "INSERT INTO web_session (hash, participant, created_at, expires_at)"
-                " VALUES (?, ?, ?, ?)",
-                (
-                    token_hash(sid),
-                    actor.id,
-                    _now(self.clock),
-                    expires.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
-                ),
+                "INSERT INTO web_session (hash, participant, token, created_at, expires_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (token_hash(sid), actor.id, row["id"], _now(self.clock), expires),
             )
             self._audit(actor, "session.start", actor.id)
         return sid, actor
 
     def session_actor(self, sid: str) -> Participant | None:
         row = self.conn.execute(
-            "SELECT p.*, s.expires_at, s.ended_at FROM web_session s "
-            "JOIN participant p ON p.id = s.participant WHERE s.hash = ?",
+            "SELECT p.*, s.expires_at AS s_expires, s.ended_at, t.revoked_at, "
+            "t.expires_at AS t_expires FROM web_session s "
+            "JOIN participant p ON p.id = s.participant "
+            "JOIN token t ON t.id = s.token WHERE s.hash = ?",
             (token_hash(sid),),
         ).fetchone()
-        if row is None or row["ended_at"] is not None or not row["active"]:
+        if row is None or row["ended_at"] is not None or row["revoked_at"] is not None:
             return None
-        if row["expires_at"] <= _now(self.clock):
+        if not row["active"]:
             return None
-        return _participant(row)
-
-    def authenticate_again(self, actor: Participant) -> Participant | None:
-        """Re-read a participant during a long stream: blocked means stop."""
-        row = self.conn.execute("SELECT * FROM participant WHERE id = ?", (actor.id,)).fetchone()
-        if row is None or not row["active"]:
+        now = _now(self.clock)
+        if row["s_expires"] <= now or (row["t_expires"] is not None and row["t_expires"] <= now):
             return None
         return _participant(row)
 
@@ -382,6 +388,10 @@ class Hub:
         with self._tx() as c:
             c.execute(
                 "UPDATE token SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+                (_now(self.clock), tid),
+            )
+            c.execute(
+                "UPDATE web_session SET ended_at = ? WHERE token = ? AND ended_at IS NULL",
                 (_now(self.clock), tid),
             )
             self._audit(actor, "token.revoke", tid)

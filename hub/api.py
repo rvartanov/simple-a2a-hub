@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict
@@ -41,6 +42,11 @@ MAX_BODY = 64 * 1024
 
 StartResponse = Callable[[str, list[tuple[str, str]]], Any]
 Environ = dict[str, Any]
+
+
+class TooManyStreams(HubError):
+    status = 429
+    code = "too_many_streams"
 
 
 class Unauthorized(HubError):
@@ -279,13 +285,18 @@ def _cookie(environ: Environ) -> str | None:
     return morsel.value if morsel else None
 
 
-def _actor(hub: Hub, environ: Environ, method: str) -> Participant:
+Recheck = Callable[[Hub], "Participant | None"]
+
+
+def _actor(hub: Hub, environ: Environ, method: str) -> tuple[Participant, Recheck]:
+    """Who is calling, and how to check again later that the credential still holds."""
     auth = environ.get("HTTP_AUTHORIZATION", "")
     if auth.startswith("Bearer "):
-        actor = hub.authenticate(auth[len("Bearer ") :].strip())
+        token = auth[len("Bearer ") :].strip()
+        actor = hub.authenticate(token)
         if actor is None:
             raise Unauthorized("unknown, expired or revoked token")
-        return actor
+        return actor, lambda h: h.authenticate(token)
     sid = _cookie(environ)
     if sid:
         # A browser cannot send a custom header cross-site without CORS, which
@@ -294,25 +305,55 @@ def _actor(hub: Hub, environ: Environ, method: str) -> Participant:
             raise Forbidden("missing X-Hub header")
         actor = hub.session_actor(sid)
         if actor is not None:
-            return actor
+            return actor, lambda h: h.session_actor(sid)
     raise Unauthorized("sign in or send a bearer token")
+
+
+class _StreamSlots:
+    """Caps open streams per participant and in total (each holds a thread)."""
+
+    def __init__(self, per_participant: int, total: int) -> None:
+        self.per_participant = per_participant
+        self.total = total
+        self.open: dict[str, int] = {}
+        self.lock = threading.Lock()
+
+    def take(self, pid: str) -> bool:
+        with self.lock:
+            if sum(self.open.values()) >= self.total:
+                return False
+            if self.open.get(pid, 0) >= self.per_participant:
+                return False
+            self.open[pid] = self.open.get(pid, 0) + 1
+            return True
+
+    def give_back(self, pid: str) -> None:
+        with self.lock:
+            self.open[pid] -= 1
+            if not self.open[pid]:
+                del self.open[pid]
 
 
 def _stream(
     hub_factory: Callable[[], Hub],
-    actor: Participant,
+    recheck: Recheck,
     cid: str | None,
     after: int,
     poll: float,
     max_seconds: float,
+    release: Callable[[], None],
 ) -> Iterator[bytes]:
-    """Server-sent events: one ``message`` event per new message, id = seq."""
+    """Server-sent events: one ``message`` event per new message, id = seq.
+
+    The credential is checked again on every poll, so logout, a revoked token
+    or a blocked participant ends the stream at once.
+    """
     hub = hub_factory()
     try:
         yield b"retry: 3000\n\n"
         started = last_beat = time.monotonic()
         while time.monotonic() - started < max_seconds:
-            current = hub.authenticate_again(actor)
+            current = recheck(hub)
             if current is None:
                 yield b"event: end\ndata: {}\n\n"
                 return
@@ -334,14 +375,18 @@ def _stream(
         yield b"event: end\ndata: {}\n\n"
     finally:
         hub.conn.close()
+        release()
 
 
 def make_app(
     hub_factory: Callable[[], Hub],
     poll: float = 1.0,
     stream_seconds: float = 900.0,
+    streams_per_participant: int = 4,
+    streams_total: int = 64,
 ) -> Callable[[Environ, StartResponse], Iterable[bytes]]:
     """Build the WSGI app. ``hub_factory`` gives a Hub per request (own connection)."""
+    slots = _StreamSlots(streams_per_participant, streams_total)
 
     def app(environ: Environ, start: StartResponse) -> Iterable[bytes]:
         method = environ.get("REQUEST_METHOD", "GET")
@@ -369,6 +414,9 @@ def make_app(
                         raise Forbidden("missing X-Hub header")
                     body = _read_body(environ)
                     sid, actor = hub.start_session(_str(body, "token"))
+                    old_cookie = _cookie(environ)
+                    if old_cookie:
+                        hub.end_session(old_cookie)  # one live session per browser
                     cookie = (
                         f"{COOKIE}={sid}; Path=/; HttpOnly; Secure; SameSite=Strict; "
                         f"Max-Age={hub.SESSION_HOURS * 3600}"
@@ -382,7 +430,7 @@ def make_app(
                         hub.end_session(old_sid)
                     expired = f"{COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"
                     return _reply(start, 200, {"ok": True}, [("Set-Cookie", expired)])
-                actor = _actor(hub, environ, method)
+                actor, recheck = _actor(hub, environ, method)
                 query = parse_qs(environ.get("QUERY_STRING", ""))
                 stream = _STREAM.match(path)
                 if stream and method == "GET":
@@ -395,6 +443,9 @@ def make_app(
                         if last.isascii() and last.isdigit() and len(last) < 16
                         else (_int(query, "after", 0))
                     )
+                    if not slots.take(actor.id):
+                        raise TooManyStreams("too many open streams")
+                    pid = actor.id
                     start(
                         "200 OK",
                         [
@@ -404,7 +455,15 @@ def make_app(
                             *_SECURITY_HEADERS,
                         ],
                     )
-                    return _stream(hub_factory, actor, cid, after, poll, stream_seconds)
+                    return _stream(
+                        hub_factory,
+                        recheck,
+                        cid,
+                        after,
+                        poll,
+                        stream_seconds,
+                        lambda: slots.give_back(pid),
+                    )
                 for m, pattern, handler in _ROUTES:
                     match = pattern.match(path)
                     if match and m == method:
