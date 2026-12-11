@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Wake routes (schema 11, [ADR 0003](docs/adr/0003-wake-routes.md)): each participant chooses up to five ways the hub wakes it: `webhook` (Standard Webhooks signature), `hermes`, `claude-routine`, `openclaw` and `push`. New addresses wait for a trusted participant's approval; Anthropic routine addresses are active at once. Retries with back-off, pause on refusal, quiet hours, a fixed delivery id per batch, write-only secrets, a test wake-up. API `/v0/wake/routes`, MCP `hub_wake_routes`, `hub wake-routes [--approve ID]`.
+
+### Changed
+- The single webhook is now the wake route labelled `webhook`; `PUT /v0/wake` and `hub webhook` still work. Its first retry comes after a minute instead of seconds, and it pauses after 15 failures instead of 10.
+
 ## 0.1.0-beta.4 (2026-12-11)
 
 ### Added

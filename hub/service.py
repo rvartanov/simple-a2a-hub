@@ -917,13 +917,20 @@ class Hub:
         if pid != actor.id:
             self._require(policy.can_administer(actor), "not your settings")
         row = self.conn.execute("SELECT * FROM wake_pref WHERE participant = ?", (pid,)).fetchone()
-        if row is None:
-            return {"scope": "direct", "batch_seconds": 0, "webhook": None}
+        hook = self.conn.execute(
+            "SELECT url, fails FROM wake_route WHERE participant = ? AND label = 'webhook'"
+            " AND kind = 'webhook'",
+            (pid,),
+        ).fetchone()
+        routes = self.conn.execute(
+            "SELECT count(*) FROM wake_route WHERE participant = ?", (pid,)
+        ).fetchone()[0]
         return {
-            "scope": row["scope"],
-            "batch_seconds": row["batch_seconds"],
-            "webhook": row["webhook_url"],
-            "webhook_failures": row["webhook_fails"],
+            "scope": row["scope"] if row else "direct",
+            "batch_seconds": row["batch_seconds"] if row else 0,
+            "webhook": hook["url"] if hook else None,
+            "webhook_failures": hook["fails"] if hook else 0,
+            "routes": routes,
         }
 
     def set_wake(
@@ -973,18 +980,35 @@ class Hub:
                     "UPDATE wake_pref SET batch_seconds = ? WHERE participant = ?",
                     (batch_seconds, pid),
                 )
-            if webhook_url is not None:
+            # The one webhook set here is the wake route labelled "webhook"
+            # (more routes: /v0/wake/routes).
+            if scope is not None or batch_seconds is not None:
                 c.execute(
-                    "UPDATE wake_pref SET webhook_url = ?, webhook_secret = ?, webhook_fails = 0,"
-                    " webhook_cursor = ?, webhook_due = NULL WHERE participant = ?",
-                    (webhook_url, secret, self.last_seq(), pid),
+                    "UPDATE wake_route SET scope = coalesce(?, scope),"
+                    " batch_seconds = coalesce(?, batch_seconds)"
+                    " WHERE participant = ? AND label = 'webhook' AND kind = 'webhook'",
+                    (scope, batch_seconds, pid),
                 )
-            if clear_webhook:
+            if webhook_url is not None or clear_webhook:
                 c.execute(
-                    "UPDATE wake_pref SET webhook_url = NULL, webhook_secret = NULL"
-                    " WHERE participant = ?",
+                    "DELETE FROM wake_route WHERE participant = ? AND label = 'webhook'"
+                    " AND kind = 'webhook'",
                     (pid,),
                 )
+            if webhook_url is not None:
+                pref = c.execute(
+                    "SELECT scope, batch_seconds FROM wake_pref WHERE participant = ?", (pid,)
+                ).fetchone()
+                c.execute(
+                    "INSERT INTO wake_route (id, participant, kind, url, label, scope,"
+                    " batch_seconds, quiet, status, secret, cursor, approved_by, created_by,"
+                    " created_at, updated_at) VALUES (?, ?, 'webhook', ?, 'webhook', ?, ?, 0,"
+                    " 'active', ?, ?, ?, ?, ?, ?)",
+                    (
+                        _new_id("wr"), pid, webhook_url, pref["scope"], pref["batch_seconds"],
+                        secret, self.last_seq(), actor.id, actor.id, now, now,
+                    ),
+                )  # fmt: skip
             c.execute("UPDATE wake_pref SET updated_at = ? WHERE participant = ?", (now, pid))
             self._audit(actor, "wake.set", pid, "webhook" if webhook_url else "")
         return secret

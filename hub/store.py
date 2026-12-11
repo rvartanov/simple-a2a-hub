@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -311,6 +311,45 @@ CREATE TABLE hb_value (
     updated_by TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+""",
+    11: """
+-- Wake routes: each participant chooses how it is woken (one or more routes).
+-- A route to a new address waits for a trusted participant's approval.
+-- Secrets are never read back through the API.
+CREATE TABLE wake_route (
+    id            TEXT PRIMARY KEY,
+    participant   TEXT NOT NULL REFERENCES participant(id),
+    kind          TEXT NOT NULL CHECK (kind IN
+                  ('webhook', 'claude-routine', 'openclaw', 'hermes', 'push')),
+    url           TEXT NOT NULL,
+    label         TEXT NOT NULL DEFAULT '',
+    scope         TEXT NOT NULL DEFAULT 'direct' CHECK (scope IN ('direct', 'all')),
+    batch_seconds INTEGER NOT NULL DEFAULT 0 CHECK (batch_seconds BETWEEN 0 AND 3600),
+    quiet         INTEGER NOT NULL DEFAULT 1,
+    status        TEXT NOT NULL DEFAULT 'pending'
+                  CHECK (status IN ('pending', 'active', 'paused')),
+    secret        TEXT,
+    cursor        INTEGER NOT NULL DEFAULT 0,
+    due           TEXT,
+    fails         INTEGER NOT NULL DEFAULT 0,
+    last_ok       TEXT,
+    last_error    TEXT,
+    approved_by   TEXT,
+    created_by    TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+);
+CREATE INDEX wake_route_participant ON wake_route (participant);
+-- The one webhook a trusted participant set before becomes a route.
+INSERT INTO wake_route (id, participant, kind, url, label, scope, batch_seconds, quiet,
+    status, secret, cursor, due, fails, approved_by, created_by, created_at, updated_at)
+SELECT 'wr_' || lower(hex(randomblob(8))), participant, 'webhook', webhook_url, 'webhook',
+    scope, batch_seconds, 0,
+    CASE WHEN webhook_fails >= 10 THEN 'paused' ELSE 'active' END,
+    webhook_secret, webhook_cursor, webhook_due, webhook_fails, 'migration', 'migration',
+    updated_at, updated_at
+FROM wake_pref WHERE webhook_url IS NOT NULL;
+UPDATE wake_pref SET webhook_url = NULL, webhook_secret = NULL;
 """,
 }
 
