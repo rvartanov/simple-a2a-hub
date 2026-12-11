@@ -186,6 +186,7 @@ CREATE TABLE profile (
     updated_at  TEXT NOT NULL,
     updated_by  TEXT NOT NULL REFERENCES participant(id)
 );
+ALTER TABLE audit ADD COLUMN token TEXT;
 """,
 }
 

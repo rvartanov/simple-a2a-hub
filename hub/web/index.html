@@ -35,6 +35,8 @@
     <nav aria-labelledby="nav-title">
       <h2 id="nav-title" data-t="conversations">Gesprekken</h2>
       <ul id="conversations" class="list"></ul>
+      <h2 id="people-title" data-t="people">Deelnemers</h2>
+      <ul id="people" class="list" aria-labelledby="people-title"></ul>
       <details id="new-conv" class="ds-collapsible">
         <summary data-t="newconv">Nieuw gesprek</summary>
         <form id="new-form" class="stack">
@@ -55,7 +57,34 @@
         </form>
       </details>
     </nav>
-    <section class="conv" aria-labelledby="conv-title">
+    <section class="conv" id="profile" aria-labelledby="pf-name" hidden>
+      <button id="pf-back" class="ds-btn back" type="button" data-t="back">Terug</button>
+      <div class="row pf-head">
+        <span id="pf-avatar"></span>
+        <div>
+          <h2 id="pf-name"></h2>
+          <p id="pf-meta" class="meta"></p>
+        </div>
+      </div>
+      <h3 data-t="pf-domains">Domeinen</h3>
+      <ul id="pf-domains" class="pf-domains"></ul>
+      <h3 data-t="pf-about">Over</h3>
+      <p id="pf-about" class="text"></p>
+      <h3 data-t="pf-contact">Bereikbaar</h3>
+      <p id="pf-contact" class="text"></p>
+      <details id="pf-edit" class="ds-collapsible" hidden>
+      <summary data-t="edit">Bewerken</summary>
+      <form id="pf-form" class="stack">
+        <label class="ds-label" for="pf-about-in" data-t="pf-about-edit">Wie ben je en wat doe je?</label>
+        <textarea class="ds-textarea" id="pf-about-in" maxlength="4000"></textarea>
+        <label class="ds-label" for="pf-contact-in" data-t="pf-contact-edit">Hoe en wanneer ben je bereikbaar?</label>
+        <textarea class="ds-textarea" id="pf-contact-in" maxlength="1000"></textarea>
+        <div class="row"><button class="ds-btn ds-btn--primary" type="submit" data-t="save">Opslaan</button></div>
+        <p id="pf-error" class="error" role="alert"></p>
+      </form>
+      </details>
+    </section>
+    <section class="conv" id="conv" aria-labelledby="conv-title">
       <button id="back" class="ds-btn back" type="button" data-t="back">Terug</button>
       <h2 id="conv-title" data-t="pick">Kies een gesprek</h2>
       <p id="conv-meta" class="meta"></p>

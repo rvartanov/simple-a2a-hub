@@ -13,7 +13,7 @@ import sqlite3
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -189,8 +189,9 @@ class Hub:
 
     def _audit(self, actor: Participant, action: str, target: str, detail: str = "") -> None:
         self.conn.execute(
-            "INSERT INTO audit (time, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)",
-            (_now(self.clock), actor.id, action, target, detail),
+            "INSERT INTO audit (time, actor, action, target, detail, token)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (_now(self.clock), actor.id, action, target, detail, actor.token),
         )
 
     def _get_participant(self, pid: str) -> Participant:
@@ -231,7 +232,8 @@ class Hub:
 
     def authenticate(self, token: str) -> Participant | None:
         row = self.conn.execute(
-            "SELECT p.*, t.expires_at, t.revoked_at, t.parent, pt.expires_at AS p_expires,"
+            "SELECT p.*, t.id AS token_id, t.expires_at, t.revoked_at, t.parent,"
+            " pt.expires_at AS p_expires,"
             " pt.revoked_at AS p_revoked FROM token t "
             "JOIN participant p ON p.id = t.participant "
             "LEFT JOIN token pt ON pt.id = t.parent WHERE t.hash = ?",
@@ -247,7 +249,7 @@ class Hub:
             or (row["p_expires"] is not None and row["p_expires"] <= now)
         ):
             return None  # the approval behind this token has ended
-        return _participant(row)
+        return replace(_participant(row), token=row["token_id"])
 
     def me(self, actor: Participant) -> dict[str, Any]:
         rows = self.conn.execute(

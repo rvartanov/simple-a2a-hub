@@ -51,3 +51,15 @@ def test_profile_edit_is_audited(world: World) -> None:
         "SELECT actor, detail FROM audit WHERE action = 'profile.update'"
     ).fetchone()
     assert row["actor"] == world.ops.id and row["detail"] == "about"
+
+
+def test_audit_records_the_token(world: World) -> None:
+    hub = world.hub
+    _, raw = hub.issue_token(world.trusted, world.ops.id, "laptop")
+    actor = hub.authenticate(raw)
+    assert actor is not None and actor.token
+    hub.set_profile(actor, about="via token")
+    row = hub.conn.execute(
+        "SELECT token FROM audit WHERE action = 'profile.update' ORDER BY rowid DESC"
+    ).fetchone()
+    assert row["token"] == actor.token

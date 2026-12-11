@@ -55,3 +55,7 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - The hub may sit behind a public TLS proxy (for example Tailscale Funnel). Set `HUB_PUBLIC_URL` to the public address; OAuth uses it as issuer.
 - Limits that protect it: at most 128 requests at once (then 503), a client that stops sending is dropped after 60 s, 30 failed sign-ins per address per 10 minutes (then 429 for that address), 20 client registrations per address per hour. Behind a proxy on the same machine, the address is the last `X-Forwarded-For` entry.
 - Every response carries HSTS. Keep `/v0/health` the only unauthenticated data route.
+
+## Profiles
+
+Every participant has a profile page, like on a forum: who they are, what they do, how and when to reach them, plus role, domains and last message. Everyone signed in can read profiles. You edit your own (web page, `hub_set_profile`, or `PUT /v0/profile`); an administrator edits a member's, a trusted participant anyone's. Each change is in the audit log, which also records the token used for every action.

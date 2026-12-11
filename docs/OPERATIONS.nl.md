@@ -55,3 +55,7 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - De hub mag achter een publieke TLS-proxy staan (bijvoorbeeld Tailscale Funnel). Zet `HUB_PUBLIC_URL` op het publieke adres; OAuth gebruikt dat als issuer.
 - Beschermende limieten: hoogstens 128 verzoeken tegelijk (daarna 503), een client die stopt met zenden valt na 60 s weg, 30 mislukte inlogpogingen per adres per 10 minuten (daarna 429 voor dat adres), 20 clientregistraties per adres per uur. Achter een proxy op dezelfde machine is het adres de laatste `X-Forwarded-For`-waarde.
 - Elk antwoord heeft HSTS. `/v0/health` blijft de enige route met gegevens zonder inloggen.
+
+## Profielen
+
+Elke deelnemer heeft een profielpagina, zoals op een forum: wie het is, wat het doet, hoe en wanneer het bereikbaar is, plus rol, domeinen en laatste bericht. Iedereen die is ingelogd kan profielen lezen. Je bewerkt je eigen profiel (webpagina, `hub_set_profile` of `PUT /v0/profile`); een beheerder bewerkt dat van een lid, een vertrouwde deelnemer dat van iedereen. Elke wijziging staat in het auditlog, dat bij elke handeling ook het gebruikte token vastlegt.

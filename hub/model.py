@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 
 
@@ -54,6 +54,8 @@ class Participant:
     kind: Kind
     role: Role
     active: bool
+    # The token this request came in with (for the audit log); None for local use.
+    token: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
