@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -262,6 +262,44 @@ BEGIN SELECT RAISE(ABORT, 'proposals are kept forever'); END;
 CREATE TRIGGER hb_proposal_fixed BEFORE UPDATE OF
     id, path, base_version, body, reason, author, token, created_at ON hb_proposal
 BEGIN SELECT RAISE(ABORT, 'a proposal text is fixed'); END;
+""",
+    9: """
+-- Registers: typed lists (components, access, roles, repos, waiting).
+-- A register is a name and a list of fields; entries keep every version.
+CREATE TABLE hb_register (
+    name       TEXT PRIMARY KEY,
+    title      TEXT NOT NULL,
+    about      TEXT NOT NULL DEFAULT '',
+    fields     TEXT NOT NULL,
+    class      TEXT NOT NULL DEFAULT 'shared'
+        CHECK (class IN ('own', 'domain', 'shared', 'rules')),
+    owner      TEXT REFERENCES participant(id),
+    domain     TEXT,
+    updated_by TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE hb_entry (
+    register   TEXT NOT NULL REFERENCES hb_register(name),
+    key        TEXT NOT NULL,
+    version    INTEGER NOT NULL,
+    data       TEXT NOT NULL,
+    retired    INTEGER NOT NULL DEFAULT 0,
+    reason     TEXT NOT NULL,
+    author     TEXT NOT NULL REFERENCES participant(id),
+    token      TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (register, key, version)
+);
+CREATE TRIGGER hb_entry_fixed BEFORE UPDATE ON hb_entry
+BEGIN SELECT RAISE(ABORT, 'register entries are kept forever'); END;
+CREATE TRIGGER hb_entry_kept BEFORE DELETE ON hb_entry
+BEGIN SELECT RAISE(ABORT, 'register entries are kept forever'); END;
+CREATE TRIGGER hb_register_kept BEFORE DELETE ON hb_register
+BEGIN SELECT RAISE(ABORT, 'registers are kept forever'); END;
+CREATE VIEW hb_entry_now AS
+SELECT e.* FROM hb_entry e
+WHERE e.version = (SELECT max(version) FROM hb_entry x
+                   WHERE x.register = e.register AND x.key = e.key);
 """,
 }
 

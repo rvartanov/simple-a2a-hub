@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from typing import Any
 
-from hub import __version__, handbook
+from hub import __version__, handbook, registers
 from hub.model import Kind, MessageKind, Participant, TaskStatus, Visibility
 from hub.service import Hub, HubError
 
@@ -201,6 +201,54 @@ TOOLS: list[dict[str, Any]] = [
                 "note": {"type": "string"},
             },
             "required": ["id", "decision"],
+        },
+    },
+    {
+        "name": "reg_list",
+        "description": "The registers (components, access, roles, repos, waiting, ...)."
+        " With name: its fields and entries. With checks true: what needs attention."
+        " With order true: components in the order to build them.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "checks": {"type": "boolean"},
+                "order": {"type": "boolean"},
+            },
+        },
+    },
+    {
+        "name": "reg_write",
+        "description": "Add or change a register entry (data: field values). base_version is"
+        " the entry's version you build on (0 for new). retired true takes it out of use."
+        " Never put secrets in; say where a secret is kept.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "key": {"type": "string"},
+                "data": {"type": "object"},
+                "base_version": {"type": "integer"},
+                "reason": {"type": "string"},
+                "retired": {"type": "boolean"},
+            },
+            "required": ["name", "key", "data", "base_version"],
+        },
+    },
+    {
+        "name": "reg_define",
+        "description": "Create a register or change its fields (admin, trusted). Field types:"
+        " text, longtext, participant, component, page, url, date, enum (options), list (of).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "title": {"type": "string"},
+                "about": {"type": "string"},
+                "fields": {"type": "array", "items": {"type": "object"}},
+                "class": {"type": "string", "enum": ["shared", "rules"]},
+            },
+            "required": ["name", "title", "fields"],
         },
     },
     {
@@ -472,6 +520,39 @@ def _call_tool(
             _arg(args, "id", str),
             _arg(args, "decision", str),
             _arg(args, "note", str, False) or "",
+        )
+    if name == "reg_list":
+        if args.get("checks") is True:
+            return registers.checks(hub, actor)
+        if args.get("order") is True:
+            return registers.order(hub, actor)
+        reg = _arg(args, "name", str, False)
+        return (
+            registers.read_register(hub, actor, reg)
+            if reg
+            else registers.list_registers(hub, actor)
+        )
+    if name == "reg_write":
+        data = args.get("data")
+        return registers.put_entry(
+            hub,
+            actor,
+            _arg(args, "name", str),
+            _arg(args, "key", str),
+            data,
+            _arg(args, "base_version", int),
+            _arg(args, "reason", str, False) or "",
+            args.get("retired") is True,
+        )
+    if name == "reg_define":
+        return registers.define(
+            hub,
+            actor,
+            _arg(args, "name", str),
+            _arg(args, "title", str),
+            args.get("fields"),
+            _arg(args, "about", str, False) or "",
+            _arg(args, "class", str, False) or "shared",
         )
     if name == "hb_log":
         return handbook.log(

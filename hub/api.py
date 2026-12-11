@@ -22,6 +22,10 @@ Routes (all under /v0):
     POST /handbook/proposals/{id}/decision         {"decision": accept|reject|withdraw, "note"?}
     PUT  /handbook/meta                            {"path", "class", "owner"?, "domain"?}
     POST /handbook/log                             {"kind"?, "text", "page"?}
+    GET  /registers | /registers/checks | /registers/components/order
+    GET  /registers/{name}?retired=1 | PUT /registers/{name} {"title", "fields", "about"?, "class"?}
+    GET  /registers/{name}/entries/{key}           versions
+    PUT  /registers/{name}/entries/{key}           {"data", "base_version", "reason"?, "retired"?}
     GET  /handbook/log?author=&kind=&before=&limit=
     DELETE /tokens/{id}
     GET  /conversations
@@ -49,7 +53,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from hub import handbook, mcp, oauth
+from hub import handbook, mcp, oauth, registers
 from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
 from hub.service import Forbidden, Hub, HubError, Invalid, NotFound
 
@@ -265,6 +269,58 @@ def _hb_meta(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]
         _str(body, "class"),
         _str(body, "owner", required=False) or None,
         _str(body, "domain", required=False) or None,
+    )
+
+
+@route("GET", "/registers")
+def _reg_list(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.list_registers(hub, actor)
+
+
+@route("GET", "/registers/checks")
+def _reg_checks(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.checks(hub, actor)
+
+
+@route("GET", "/registers/components/order")
+def _reg_order(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.order(hub, actor)
+
+
+@route("GET", "/registers/{}")
+def _reg_read(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.read_register(hub, actor, a[0], _q(q, "retired", required=False) == "1")
+
+
+@route("PUT", "/registers/{}")
+def _reg_define(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.define(
+        hub,
+        actor,
+        a[0],
+        _str(body, "title"),
+        body.get("fields"),
+        _str(body, "about", required=False) or "",
+        _str(body, "class", required=False) or "shared",
+    )
+
+
+@route("GET", "/registers/{}/entries/{}")
+def _reg_history(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.entry_history(hub, actor, a[0], a[1])
+
+
+@route("PUT", "/registers/{}/entries/{}")
+def _reg_put(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.put_entry(
+        hub,
+        actor,
+        a[0],
+        a[1],
+        body.get("data"),
+        _whole(body, "base_version"),
+        _str(body, "reason", required=False) or "",
+        body.get("retired") is True,
     )
 
 
@@ -510,6 +566,7 @@ _STATIC = {
     "/static/logo.svg": ("logo.svg", "image/svg+xml"),
     "/static/md.js": ("md.js", "text/javascript; charset=utf-8"),
     "/static/handbook.js": ("handbook.js", "text/javascript; charset=utf-8"),
+    "/static/registers.js": ("registers.js", "text/javascript; charset=utf-8"),
     # The vendored design system (see web/ds/DESIGN-SYSTEM-VERSION).
     "/static/ds/tokens.css": ("ds/tokens.css", "text/css; charset=utf-8"),
     "/static/ds/base.css": ("ds/base.css", "text/css; charset=utf-8"),

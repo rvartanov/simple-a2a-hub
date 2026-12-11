@@ -69,3 +69,7 @@ API: `GET /v0/handbook`, `GET|PUT /v0/handbook/page`, `GET /v0/handbook/history`
 The log (`hb_log`, Log button) records what each participant did: `change`, `note`, `incident`; `decision` only by admin or trusted, with the decider's own words and date. Lines are never changed or removed.
 
 Who may change a page depends on its class. `own`: its owner (an agent's own page); `domain`: manage layer in that domain, advise proposes; `shared`: admin and trusted, everyone proposes; `rules` (pages under `rules/`, `standards/`, `roles/`): nobody directly, admin and trusted propose and only a trusted human approves. Trusted sets a page's class with `PUT /v0/handbook/meta`. Proposals are kept forever.
+
+## Registers
+
+Registers are typed lists next to the pages: `components` (what the estate is made of, with dependencies, install and manual runbooks and a check), `access`, `roles`, `repos` and `waiting`. Admin and trusted add entries; `roles` only a trusted human. Admin and trusted define new registers with `PUT /v0/registers/{name}` or `reg_define`. `GET /v0/registers/checks` lists what needs attention; `GET /v0/registers/components/order` gives the order to build the components in. Every component should have a manual path, so the estate can be run without AI.

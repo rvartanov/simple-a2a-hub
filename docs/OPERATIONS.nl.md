@@ -69,3 +69,7 @@ API en MCP: zie de Engelse versie.
 Het logboek (`hb_log`, knop Logboek) legt vast wat elke deelnemer deed: `change`, `note`, `incident`; `decision` alleen door admin of trusted, met de woorden en datum van wie besliste. Regels worden nooit gewijzigd of verwijderd.
 
 Wie een pagina mag wijzigen hangt af van de klasse. `own`: de eigenaar; `domain`: beheren in dat domein, adviseren doet een voorstel; `shared`: admin en trusted, iedereen doet een voorstel; `rules` (pagina's onder `rules/`, `standards/`, `roles/`): niemand direct, admin en trusted doen een voorstel en alleen een trusted mens keurt goed. Trusted zet de klasse met `PUT /v0/handbook/meta`. Voorstellen blijven altijd bewaard.
+
+## Registers
+
+Registers zijn lijsten met vaste velden naast de pagina's: `components` (waaruit het estate bestaat, met afhankelijkheden, installatie, handmatige weg en controle), `access`, `roles`, `repos` en `waiting`. Admin en trusted voegen regels toe; `roles` alleen een trusted mens. `GET /v0/registers/checks` toont wat aandacht nodig heeft; `GET /v0/registers/components/order` de volgorde van opbouwen. Elk onderdeel hoort een handmatige weg te hebben, zodat het estate ook zonder AI draait.

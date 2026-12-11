@@ -2,10 +2,19 @@
 "use strict";
 import { formatDateTime } from "/static/ds/i18n.js";
 import { render } from "/static/md.js";
+import { initRegisters } from "/static/registers.js";
 
 export function initHandbook(ctx) {
   const { $, el, t, api, name, state } = ctx;
   const hb = { page: null, writer: false, pages: [] };
+  const regs = initRegisters({ $, el, t, api, name, open: (title, meta, nodes) => {
+    hb.page = null;
+    $("layout").classList.add("open");
+    $("hb-title").textContent = title;
+    $("hb-meta").textContent = meta;
+    $("hb-body").replaceChildren(...nodes);
+    show("hb-body");
+  } });
 
   // Resolve a link in a page ("../access.md#x", "hub.md") to a handbook path.
   function resolve(from, href) {
@@ -268,6 +277,7 @@ export function initHandbook(ctx) {
   $("hb-history").addEventListener("click", openHistory);
   $("hb-log").addEventListener("click", openLog);
   $("hb-proposals").addEventListener("click", openProposals);
+  $("hb-registers").addEventListener("click", () => regs.list());
   $("hb-cancel").addEventListener("click", () => (hb.page ? openPage(hb.page.path) : show("hb-body")));
   $("hb-form").addEventListener("submit", save);
   $("hb-search-form").addEventListener("submit", search);
