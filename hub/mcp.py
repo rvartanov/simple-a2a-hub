@@ -143,6 +143,11 @@ TOOLS: list[dict[str, Any]] = [
                 "body": {"type": "string"},
                 "base_version": {"type": "integer"},
                 "reason": {"type": "string"},
+                "source": {
+                    "type": "string",
+                    "description": "house rules only, platform admin: Robert's own request or "
+                    "approval this change carries out (date, where, his words or a link)",
+                },
             },
             "required": ["path", "body", "base_version"],
         },
@@ -198,7 +203,11 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "id": {"type": "string"},
                 "decision": {"type": "string", "enum": ["accept", "reject", "withdraw"]},
-                "note": {"type": "string"},
+                "note": {
+                    "type": "string",
+                    "description": "for a house rule decided by the platform admin: Robert's own "
+                    "request or approval (date, where, his words or a link)",
+                },
             },
             "required": ["id", "decision"],
         },
@@ -539,6 +548,7 @@ def _call_tool(
             _arg(args, "body", str),
             _arg(args, "base_version", int),
             _arg(args, "reason", str, False) or "",
+            source=_arg(args, "source", str, False) or "",
         )
     if name == "hb_restore":
         return handbook.restore(

@@ -84,6 +84,39 @@ def may_approve(hub: Hub, actor: Participant, meta: dict[str, Any]) -> bool:
     return rights(hub, actor, meta)[0]
 
 
+MIN_SOURCE = 10  # a source names Robert's message: date, place and his words or a link
+
+
+def _on_request(actor: Participant, meta: dict[str, Any], source: str) -> bool:
+    """A house rule the decider already asked for or approved elsewhere.
+
+    The platform admin may then write it, or decide a proposal for it, without a
+    second approval, but only with a source that names Robert's own message
+    (date, where, his words or a link). The source goes into the version's reason
+    and into the log as a decision, so it stays checkable (Robert, 11-12-2026).
+    """
+    return (
+        meta["class"] == "rules"
+        and actor.active
+        and not actor.delegated
+        and actor.role is Role.ADMIN
+        and len(source.strip()) >= MIN_SOURCE
+    )
+
+
+def _log_request(
+    hub: Hub, c: Any, actor: Participant, path: str, version: int | None, what: str, source: str
+) -> None:
+    text = (
+        f"{what} {path}" + (f" v{version}" if version else "") + f" op verzoek van Robert: {source}"
+    )
+    c.execute(
+        "INSERT INTO hb_log (author, token, kind, text, page, created_at)"
+        " VALUES (?, ?, 'decision', ?, ?, ?)",
+        (actor.id, actor.token, text[:MAX_LOG], path, _now(hub.clock)),
+    )
+
+
 def _meta(hub: Hub, path: str) -> dict[str, Any] | None:
     row = hub.conn.execute(
         "SELECT version, class, owner, domain FROM hb_page WHERE path = ?", (path,)
@@ -224,20 +257,29 @@ def write(
     base_version: int | None,
     reason: str = "",
     restored_from: int | None = None,
+    source: str = "",
 ) -> dict[str, Any]:
     """Save a new version. ``base_version`` is the version the text builds on
     (None or 0 for a new page). Without the right to change the page directly,
-    use :func:`propose`."""
+    use :func:`propose`; for a house rule Robert asked for, give ``source``."""
     body, reason = _check_text(path, body, reason)
+    source = _clean(source, MAX_REASON, "source").strip()
     meta = _meta_or_default(hub, actor, path)
-    if not rights(hub, actor, meta)[0]:
+    requested = not rights(hub, actor, meta)[0] and _on_request(actor, meta, source)
+    if not rights(hub, actor, meta)[0] and not requested:
         hint = " directly; propose the change" if rights(hub, actor, meta)[1] else ""
+        if meta["class"] == "rules" and policy.can_administer(actor):
+            hint = " without a source: name Robert's request in source, or propose the change"
         hub._require(False, f"you may not change this page{hint}")
+    if requested:
+        reason = f"{reason} (op verzoek van Robert: {source})".strip()[:MAX_REASON]
     with hub._tx() as c:
         version, title = _save(
             hub, c, actor.id, actor.token, meta, path, body, base_version, reason, restored_from
         )
         hub._audit(actor, "handbook.write", path, f"v{version}")
+        if requested:
+            _log_request(hub, c, actor, path, version, "Huisregel vastgelegd:", source)
     return {"path": path, "version": version, "title": title}
 
 
@@ -341,9 +383,19 @@ def review(hub: Hub, actor: Participant, pid: str, decision: str, note: str = ""
         raise Conflict(f"the proposal is already {row['status']}")
     if decision == "withdraw":
         hub._require(actor.id == row["author"] and not actor.delegated, "only its author withdraws")
-    else:
+    requested = False
+    if decision != "withdraw":
         meta = _meta_or_default(hub, actor, row["path"])
-        hub._require(may_approve(hub, actor, meta), "you may not decide on this proposal")
+        requested = not may_approve(hub, actor, meta) and _on_request(actor, meta, note)
+        hub._require(
+            may_approve(hub, actor, meta) or requested,
+            "you may not decide on this proposal"
+            + (
+                " without a source: name Robert's request in note"
+                if meta["class"] == "rules" and policy.can_administer(actor)
+                else ""
+            ),
+        )
     status = {"accept": "accepted", "reject": "rejected", "withdraw": "withdrawn"}[decision]
     version = None
     with hub._tx() as c:
@@ -364,7 +416,9 @@ def review(hub: Hub, actor: Participant, pid: str, decision: str, note: str = ""
                 row["path"],
                 row["body"],
                 row["base_version"],
-                f"{why} (approved by {actor.name})",
+                f"{why} (approved by {actor.name}"
+                + (f", op verzoek van Robert: {note}" if requested else "")
+                + ")",
                 None,
             )
         c.execute(
@@ -373,6 +427,9 @@ def review(hub: Hub, actor: Participant, pid: str, decision: str, note: str = ""
             (status, actor.id, _now(hub.clock), note or None, version, pid),
         )
         hub._audit(actor, f"handbook.{decision}", row["path"], pid)
+        if requested:
+            what = "Voorstel goedgekeurd:" if decision == "accept" else "Voorstel afgewezen:"
+            _log_request(hub, c, actor, row["path"], version, what, note)
     return {"id": pid, "status": status, "version": version}
 
 

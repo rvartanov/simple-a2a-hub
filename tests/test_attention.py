@@ -155,3 +155,38 @@ def test_route_card_names_the_host(world: World) -> None:
         i for i in attention.overview(world.hub, world.trusted)["items"] if i["type"] == "route"
     )
     assert item["host"] == "push.example.invalid" and item["route_kind"] == "push"
+
+
+def test_admin_records_a_requested_house_rule_with_its_source(world: World) -> None:
+    h = world.hub
+    with pytest.raises(Forbidden, match="source"):
+        handbook.write(h, world.admin, "rules/house", "# House\n\nOne.\n", 0, "new")
+    with pytest.raises(Forbidden):  # too short to name a request
+        handbook.write(h, world.admin, "rules/house", "# House\n\nOne.\n", 0, "new", source="ok")
+    with pytest.raises(Forbidden):  # only the platform admin, never a member
+        handbook.write(
+            h, world.ops, "rules/house", "# House\n\nOne.\n", 0, "new", source="chat 11-12"
+        )
+    out = handbook.write(
+        h,
+        world.admin,
+        "rules/house",
+        "# House\n\nOne.\n",
+        0,
+        "new",
+        source="chat 11-12, 'leg het vast'",
+    )
+    page = handbook.read(h, world.trusted, "rules/house")
+    assert out["version"] == 1 and "op verzoek van Robert: chat 11-12" in page["reason"]
+    line = handbook.read_log(h, world.trusted)[0]
+    assert line["kind"] == "decision" and "op verzoek van Robert" in line["text"]
+
+
+def test_admin_decides_a_rules_proposal_only_with_a_source(world: World) -> None:
+    h = world.hub
+    p = handbook.propose(h, world.admin, "rules/house", "# House\n\nOne.\n", 0, "new rule")
+    with pytest.raises(Forbidden):
+        handbook.review(h, world.admin, p["id"], "accept")
+    out = handbook.review(h, world.admin, p["id"], "accept", "hub, 11-12 14:15, Robert: '1 ja'")
+    assert out["status"] == "accepted"
+    assert "op verzoek van Robert" in handbook.read(h, world.trusted, "rules/house")["reason"]
