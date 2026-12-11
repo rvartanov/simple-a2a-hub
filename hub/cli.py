@@ -115,6 +115,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--port", type=int, default=8470)
     s.add_argument("--no-webhooks", action="store_true", help="do not send webhook wake-ups")
 
+    ex = sub.add_parser("handbook-export", help="render the handbook to files (values filled in)")
+    ex.add_argument("out", help="new or empty folder")
+    ex.add_argument("--no-values", action="store_true", help="keep the {{placeholders}}")
+
+    im = sub.add_parser("handbook-import", help="import Markdown files from a Git checkout")
+    im.add_argument("src", help="a Git checkout")
+    im.add_argument("--prefix", default="", help="put the pages under this path")
+    im.add_argument("--only", default="", help="only this folder of the checkout")
+    im.add_argument("--no-history", action="store_true", help="only the current text")
+    im.add_argument("--author", required=True, help="participant recorded as the writer")
+    im.add_argument(
+        "--scrub",
+        action="append",
+        default=[],
+        help="file of literal<TAB>{{placeholder}} lines, applied to every version",
+    )
+    im.add_argument(
+        "--values", action="append", default=[], help="file of key=value lines for the values list"
+    )
+
     w = sub.add_parser("webhook", help="set or clear a participant's webhook")
     w.add_argument("name")
     w.add_argument("--url")
@@ -197,6 +217,38 @@ def _run(args: argparse.Namespace) -> int:
         print(f"{args.base.rstrip('/')}/#join={token}")
     elif args.cmd == "revoke":
         hub.revoke_token(op, args.token_id)
+    elif args.cmd == "handbook-export":
+        from pathlib import Path
+
+        from hub import export
+
+        got = export.render(hub, op, Path(args.out), with_values=not args.no_values)
+        print(f"{got['pages']} pages, {got['registers']} registers")
+        if got["missing"]:
+            print("no value for: " + ", ".join(got["missing"]), file=sys.stderr)
+    elif args.cmd == "handbook-import":
+        from pathlib import Path
+
+        from hub import importer
+
+        got = importer.run(
+            hub,
+            op,
+            Path(args.src),
+            args.prefix,
+            args.only,
+            history=not args.no_history,
+            author=args.author,
+            scrub=[p for f in args.scrub for p in importer.read_scrub(Path(f))],
+        )
+        from hub import export
+
+        for f in args.values:
+            for k, v in importer.read_values(Path(f)).items():
+                export.set_value(hub, op, k, v)
+        print(f"{len(got['imported'])} pages imported")
+        for r in got["refused"]:
+            print(f"left out {r['file']}: {r['why']}", file=sys.stderr)
     elif args.cmd == "webhook":
         pid = hub.find_participant(args.name).id
         if args.clear:

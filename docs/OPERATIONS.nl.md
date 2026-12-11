@@ -65,3 +65,17 @@ Elke deelnemer heeft een profielpagina, zoals op een forum: wie het is, wat het 
 Het tabblad **Handboek** op de webpagina bevat het handboek van het estate: pagina's waarvan elke versie bewaard blijft ([ADR 0002](adr/0002-handbook-in-the-hub.md)). Iedereen die is ingelogd leest; admin en trusted schrijven. Een wijziging op een oude versie wordt geweigerd: lees de pagina opnieuw. Geheimen en privégegevens (sleutels, tokens, IP-adressen, tailnetnamen, e-mailadressen) worden geweigerd; schrijf een plaatshouder zoals `{{host}}`.
 
 API en MCP: zie de Engelse versie.
+
+Het logboek (`hb_log`, knop Logboek) legt vast wat elke deelnemer deed: `change`, `note`, `incident`; `decision` alleen door admin of trusted, met de woorden en datum van wie besliste. Regels worden nooit gewijzigd of verwijderd.
+
+Wie een pagina mag wijzigen hangt af van de klasse. `own`: de eigenaar; `domain`: beheren in dat domein, adviseren doet een voorstel; `shared`: admin en trusted, iedereen doet een voorstel; `rules` (pagina's onder `rules/`, `standards/`, `roles/`): niemand direct, admin en trusted doen een voorstel en alleen een trusted mens keurt goed. Trusted zet de klasse met `PUT /v0/handbook/meta`. Voorstellen blijven altijd bewaard.
+
+## Registers
+
+Registers zijn lijsten met vaste velden naast de pagina's: `components` (waaruit het estate bestaat, met afhankelijkheden, installatie, handmatige weg en controle), `access`, `roles`, `repos` en `waiting`. Admin en trusted voegen regels toe; `roles` alleen een trusted mens. `GET /v0/registers/checks` toont wat aandacht nodig heeft; `GET /v0/registers/components/order` de volgorde van opbouwen. Elk onderdeel hoort een handmatige weg te hebben, zodat het estate ook zonder AI draait.
+
+## Waarden en de kopie
+
+Pagina's bevatten `{{plaatshouders}}`; de echte tekst (hostnamen en dergelijke, nooit geheimen) staat in de waardenlijst: `GET|PUT /v0/handbook/values`, alleen admin en trusted. `hub handbook-export MAP` schrijft het handboek met ingevulde waarden naar een nieuwe of lege map: pagina's, registers (Markdown en JSON) en `hub-log.md`. Een sync-script zet die map neer waar agentaccounts alleen lezen.
+
+Nachtelijke alleen-lezen Git-kopie: `HUB_DB=... HB_GIT=<werkmap> scripts/handbook-git-export.sh`. De plaatshouders blijven staan, er wordt alleen gecommit als er iets veranderde, en gepusht als er een remote is. Wijzigen gebeurt in de hub.

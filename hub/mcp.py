@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from typing import Any
 
-from hub import __version__, handbook
+from hub import __version__, handbook, registers
 from hub.model import Kind, MessageKind, Participant, TaskStatus, Visibility
 from hub.service import Hub, HubError
 
@@ -159,6 +159,124 @@ TOOLS: list[dict[str, Any]] = [
                 "reason": {"type": "string"},
             },
             "required": ["path", "version", "base_version"],
+        },
+    },
+    {
+        "name": "hb_propose",
+        "description": "Propose a change to a handbook page you may not change directly"
+        " (house rules always). base_version as for hb_write.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "body": {"type": "string"},
+                "base_version": {"type": "integer"},
+                "reason": {"type": "string"},
+            },
+            "required": ["path", "body", "base_version"],
+        },
+    },
+    {
+        "name": "hb_proposals",
+        "description": "Handbook proposals (open by default; status all for every one)."
+        " With id: one proposal with its line changes.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "status": {"type": "string"},
+                "path": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "hb_review",
+        "description": "Accept or reject a handbook proposal, or withdraw your own. House"
+        " rules are approved only by a trusted human.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "decision": {"type": "string", "enum": ["accept", "reject", "withdraw"]},
+                "note": {"type": "string"},
+            },
+            "required": ["id", "decision"],
+        },
+    },
+    {
+        "name": "reg_list",
+        "description": "The registers (components, access, roles, repos, waiting, ...)."
+        " With name: its fields and entries. With checks true: what needs attention."
+        " With order true: components in the order to build them.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "checks": {"type": "boolean"},
+                "order": {"type": "boolean"},
+            },
+        },
+    },
+    {
+        "name": "reg_write",
+        "description": "Add or change a register entry (data: field values). base_version is"
+        " the entry's version you build on (0 for new). retired true takes it out of use."
+        " Never put secrets in; say where a secret is kept.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "key": {"type": "string"},
+                "data": {"type": "object"},
+                "base_version": {"type": "integer"},
+                "reason": {"type": "string"},
+                "retired": {"type": "boolean"},
+            },
+            "required": ["name", "key", "data", "base_version"],
+        },
+    },
+    {
+        "name": "reg_define",
+        "description": "Create a register or change its fields (admin, trusted). Field types:"
+        " text, longtext, participant, component, page, url, date, enum (options), list (of).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "title": {"type": "string"},
+                "about": {"type": "string"},
+                "fields": {"type": "array", "items": {"type": "object"}},
+                "class": {"type": "string", "enum": ["shared", "rules"]},
+            },
+            "required": ["name", "title", "fields"],
+        },
+    },
+    {
+        "name": "hb_log",
+        "description": "Add a line to the handbook log: what you did (change), a note, an"
+        " incident, or (admin/trusted) a decision with the decider's own words and date.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["note", "change", "decision", "incident"]},
+                "text": {"type": "string"},
+                "page": {"type": "string"},
+            },
+            "required": ["text"],
+        },
+    },
+    {
+        "name": "hb_log_read",
+        "description": "Read the handbook log, newest first. Filter by author or kind;"
+        " before pages back.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "author": {"type": "string"},
+                "kind": {"type": "string"},
+                "before": {"type": "integer"},
+                "limit": {"type": "integer"},
+            },
         },
     },
     {
@@ -377,6 +495,81 @@ def _call_tool(
             _arg(args, "version", int),
             _arg(args, "base_version", int),
             _arg(args, "reason", str, False) or "",
+        )
+    if name == "hb_propose":
+        return handbook.propose(
+            hub,
+            actor,
+            _arg(args, "path", str),
+            _arg(args, "body", str),
+            _arg(args, "base_version", int),
+            _arg(args, "reason", str, False) or "",
+        )
+    if name == "hb_proposals":
+        pid = _arg(args, "id", str, False)
+        if pid:
+            return handbook.proposal(hub, actor, pid)
+        status = _arg(args, "status", str, False) or "open"
+        return handbook.proposals(
+            hub, actor, None if status == "all" else status, _arg(args, "path", str, False)
+        )
+    if name == "hb_review":
+        return handbook.review(
+            hub,
+            actor,
+            _arg(args, "id", str),
+            _arg(args, "decision", str),
+            _arg(args, "note", str, False) or "",
+        )
+    if name == "reg_list":
+        if args.get("checks") is True:
+            return registers.checks(hub, actor)
+        if args.get("order") is True:
+            return registers.order(hub, actor)
+        reg = _arg(args, "name", str, False)
+        return (
+            registers.read_register(hub, actor, reg)
+            if reg
+            else registers.list_registers(hub, actor)
+        )
+    if name == "reg_write":
+        data = args.get("data")
+        return registers.put_entry(
+            hub,
+            actor,
+            _arg(args, "name", str),
+            _arg(args, "key", str),
+            data,
+            _arg(args, "base_version", int),
+            _arg(args, "reason", str, False) or "",
+            args.get("retired") is True,
+        )
+    if name == "reg_define":
+        return registers.define(
+            hub,
+            actor,
+            _arg(args, "name", str),
+            _arg(args, "title", str),
+            args.get("fields"),
+            _arg(args, "about", str, False) or "",
+            _arg(args, "class", str, False) or "shared",
+        )
+    if name == "hb_log":
+        return handbook.log(
+            hub,
+            actor,
+            _arg(args, "kind", str, False) or "note",
+            _arg(args, "text", str),
+            _arg(args, "page", str, False) or None,
+        )
+    if name == "hb_log_read":
+        return handbook.read_log(
+            hub,
+            actor,
+            _arg(args, "author", str, False) or None,
+            _arg(args, "kind", str, False) or None,
+            _arg(args, "before", int, False) or 0,
+            _arg(args, "limit", int, False) or 50,
         )
     if name == "hub_conversations":
         return hub.list_conversations(actor)

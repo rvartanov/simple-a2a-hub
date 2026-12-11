@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 10
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -215,6 +215,101 @@ CREATE TRIGGER hb_page_kept BEFORE DELETE ON hb_page
 BEGIN SELECT RAISE(ABORT, 'handbook pages are kept forever'); END;
 CREATE VIRTUAL TABLE hb_search USING fts5(
     path UNINDEXED, title, body, tokenize = 'unicode61 remove_diacritics 2'
+);
+""",
+    7: """
+-- Handbook log: what each participant did or decided. Kept forever.
+CREATE TABLE hb_log (
+    seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+    author     TEXT NOT NULL REFERENCES participant(id),
+    token      TEXT,
+    kind       TEXT NOT NULL CHECK (kind IN ('note', 'change', 'decision', 'incident')),
+    text       TEXT NOT NULL,
+    page       TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX hb_log_author ON hb_log(author, seq);
+CREATE TRIGGER hb_log_fixed BEFORE UPDATE ON hb_log
+BEGIN SELECT RAISE(ABORT, 'the log is kept forever'); END;
+CREATE TRIGGER hb_log_kept BEFORE DELETE ON hb_log
+BEGIN SELECT RAISE(ABORT, 'the log is kept forever'); END;
+""",
+    8: """
+-- Handbook rights: each page has a class and an owner; changes can be proposed.
+ALTER TABLE hb_page ADD COLUMN class TEXT NOT NULL DEFAULT 'shared'
+    CHECK (class IN ('own', 'domain', 'shared', 'rules'));
+ALTER TABLE hb_page ADD COLUMN owner TEXT REFERENCES participant(id);
+ALTER TABLE hb_page ADD COLUMN domain TEXT;
+CREATE TABLE hb_proposal (
+    id           TEXT PRIMARY KEY,
+    path         TEXT NOT NULL,
+    base_version INTEGER NOT NULL,
+    body         TEXT NOT NULL,
+    reason       TEXT NOT NULL,
+    author       TEXT NOT NULL REFERENCES participant(id),
+    token        TEXT,
+    status       TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'accepted', 'rejected', 'withdrawn')),
+    decided_by   TEXT REFERENCES participant(id),
+    decided_at   TEXT,
+    note         TEXT,
+    version      INTEGER,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX hb_proposal_open ON hb_proposal(status, path);
+CREATE TRIGGER hb_proposal_kept BEFORE DELETE ON hb_proposal
+BEGIN SELECT RAISE(ABORT, 'proposals are kept forever'); END;
+CREATE TRIGGER hb_proposal_fixed BEFORE UPDATE OF
+    id, path, base_version, body, reason, author, token, created_at ON hb_proposal
+BEGIN SELECT RAISE(ABORT, 'a proposal text is fixed'); END;
+""",
+    9: """
+-- Registers: typed lists (components, access, roles, repos, waiting).
+-- A register is a name and a list of fields; entries keep every version.
+CREATE TABLE hb_register (
+    name       TEXT PRIMARY KEY,
+    title      TEXT NOT NULL,
+    about      TEXT NOT NULL DEFAULT '',
+    fields     TEXT NOT NULL,
+    class      TEXT NOT NULL DEFAULT 'shared'
+        CHECK (class IN ('own', 'domain', 'shared', 'rules')),
+    owner      TEXT REFERENCES participant(id),
+    domain     TEXT,
+    updated_by TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE hb_entry (
+    register   TEXT NOT NULL REFERENCES hb_register(name),
+    key        TEXT NOT NULL,
+    version    INTEGER NOT NULL,
+    data       TEXT NOT NULL,
+    retired    INTEGER NOT NULL DEFAULT 0,
+    reason     TEXT NOT NULL,
+    author     TEXT NOT NULL REFERENCES participant(id),
+    token      TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (register, key, version)
+);
+CREATE TRIGGER hb_entry_fixed BEFORE UPDATE ON hb_entry
+BEGIN SELECT RAISE(ABORT, 'register entries are kept forever'); END;
+CREATE TRIGGER hb_entry_kept BEFORE DELETE ON hb_entry
+BEGIN SELECT RAISE(ABORT, 'register entries are kept forever'); END;
+CREATE TRIGGER hb_register_kept BEFORE DELETE ON hb_register
+BEGIN SELECT RAISE(ABORT, 'registers are kept forever'); END;
+CREATE VIEW hb_entry_now AS
+SELECT e.* FROM hb_entry e
+WHERE e.version = (SELECT max(version) FROM hb_entry x
+                   WHERE x.register = e.register AND x.key = e.key);
+""",
+    10: """
+-- Handbook values: the real text behind {{placeholders}} (host names and the
+-- like, never secrets). Only admin and trusted read them; the rendered copy
+-- for agent accounts fills them in.
+CREATE TABLE hb_value (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 """,
 }

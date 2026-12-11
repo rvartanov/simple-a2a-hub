@@ -17,6 +17,17 @@ Routes (all under /v0):
     GET  /handbook/history?path= | /handbook/diff?path=&from=&to=
     POST /handbook/restore                         {"path", "version", "base_version", "reason"?}
     GET  /handbook/search?q=
+    POST /handbook/proposals                       {"path", "body", "base_version", "reason"?}
+    GET  /handbook/proposals?status=&path= | /handbook/proposals/{id}
+    POST /handbook/proposals/{id}/decision         {"decision": accept|reject|withdraw, "note"?}
+    PUT  /handbook/meta                            {"path", "class", "owner"?, "domain"?}
+    POST /handbook/log                             {"kind"?, "text", "page"?}
+    GET  /handbook/values | PUT /handbook/values    {"key", "value" | null}  (admin, trusted)
+    GET  /registers | /registers/checks | /registers/components/order
+    GET  /registers/{name}?retired=1 | PUT /registers/{name} {"title", "fields", "about"?, "class"?}
+    GET  /registers/{name}/entries/{key}           versions
+    PUT  /registers/{name}/entries/{key}           {"data", "base_version", "reason"?, "retired"?}
+    GET  /handbook/log?author=&kind=&before=&limit=
     DELETE /tokens/{id}
     GET  /conversations
     POST /conversations                            {"domain", "visibility", "title", "members"?}
@@ -43,7 +54,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from hub import handbook, mcp, oauth
+from hub import export, handbook, mcp, oauth, registers
 from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
 from hub.service import Forbidden, Hub, HubError, Invalid, NotFound
 
@@ -209,6 +220,145 @@ def _hb_restore(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, .
 @route("GET", "/handbook/search")
 def _hb_search(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
     return handbook.search(hub, actor, _q(q, "q"))
+
+
+def _whole(body: Any, key: str) -> int:
+    n = body.get(key, 0)
+    if not isinstance(n, int) or isinstance(n, bool):
+        raise Invalid(f"{key} must be a whole number")
+    return n
+
+
+@route("POST", "/handbook/proposals")
+def _hb_propose(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.propose(
+        hub,
+        actor,
+        _str(body, "path"),
+        _str(body, "body"),
+        _whole(body, "base_version"),
+        _str(body, "reason", required=False) or "",
+    )
+
+
+@route("GET", "/handbook/proposals")
+def _hb_proposals(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    status = _q(q, "status", required=False) or "open"
+    return handbook.proposals(
+        hub, actor, None if status == "all" else status, _q(q, "path", required=False) or None
+    )
+
+
+@route("GET", "/handbook/proposals/{}")
+def _hb_proposal(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.proposal(hub, actor, a[0])
+
+
+@route("POST", "/handbook/proposals/{}/decision")
+def _hb_review(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.review(
+        hub, actor, a[0], _str(body, "decision"), _str(body, "note", required=False) or ""
+    )
+
+
+@route("PUT", "/handbook/meta")
+def _hb_meta(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.set_meta(
+        hub,
+        actor,
+        _str(body, "path"),
+        _str(body, "class"),
+        _str(body, "owner", required=False) or None,
+        _str(body, "domain", required=False) or None,
+    )
+
+
+@route("GET", "/registers")
+def _reg_list(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.list_registers(hub, actor)
+
+
+@route("GET", "/registers/checks")
+def _reg_checks(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.checks(hub, actor)
+
+
+@route("GET", "/registers/components/order")
+def _reg_order(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.order(hub, actor)
+
+
+@route("GET", "/registers/{}")
+def _reg_read(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.read_register(hub, actor, a[0], _q(q, "retired", required=False) == "1")
+
+
+@route("PUT", "/registers/{}")
+def _reg_define(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.define(
+        hub,
+        actor,
+        a[0],
+        _str(body, "title"),
+        body.get("fields"),
+        _str(body, "about", required=False) or "",
+        _str(body, "class", required=False) or "shared",
+    )
+
+
+@route("GET", "/registers/{}/entries/{}")
+def _reg_history(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.entry_history(hub, actor, a[0], a[1])
+
+
+@route("PUT", "/registers/{}/entries/{}")
+def _reg_put(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return registers.put_entry(
+        hub,
+        actor,
+        a[0],
+        a[1],
+        body.get("data"),
+        _whole(body, "base_version"),
+        _str(body, "reason", required=False) or "",
+        body.get("retired") is True,
+    )
+
+
+@route("GET", "/handbook/values")
+def _hb_values(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return export.list_values(hub, actor)
+
+
+@route("PUT", "/handbook/values")
+def _hb_value(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    value = body.get("value")
+    if value is not None and not isinstance(value, str):
+        raise Invalid("value must be text or null")
+    return export.set_value(hub, actor, _str(body, "key"), value)
+
+
+@route("POST", "/handbook/log")
+def _hb_log(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.log(
+        hub,
+        actor,
+        _str(body, "kind", required=False) or "note",
+        _str(body, "text"),
+        _str(body, "page", required=False) or None,
+    )
+
+
+@route("GET", "/handbook/log")
+def _hb_log_read(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.read_log(
+        hub,
+        actor,
+        _q(q, "author", required=False) or None,
+        _q(q, "kind", required=False) or None,
+        _int(q, "before", 0),
+        _int(q, "limit", 50),
+    )
 
 
 @route("GET", "/participants/{}")
@@ -430,6 +580,7 @@ _STATIC = {
     "/static/logo.svg": ("logo.svg", "image/svg+xml"),
     "/static/md.js": ("md.js", "text/javascript; charset=utf-8"),
     "/static/handbook.js": ("handbook.js", "text/javascript; charset=utf-8"),
+    "/static/registers.js": ("registers.js", "text/javascript; charset=utf-8"),
     # The vendored design system (see web/ds/DESIGN-SYSTEM-VERSION).
     "/static/ds/tokens.css": ("ds/tokens.css", "text/css; charset=utf-8"),
     "/static/ds/base.css": ("ds/base.css", "text/css; charset=utf-8"),

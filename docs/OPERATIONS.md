@@ -65,3 +65,17 @@ Every participant has a profile page, like on a forum: who they are, what they d
 The **Handbook** tab on the web page holds the estate handbook: pages with every version kept ([ADR 0002](adr/0002-handbook-in-the-hub.md)). Everyone signed in reads; admin and trusted write. A save that builds on an old version is refused: read the page again. Secrets and private identifiers (keys, tokens, IP addresses, tailnet names, e-mail addresses) are refused; write a placeholder such as `{{host}}`.
 
 API: `GET /v0/handbook`, `GET|PUT /v0/handbook/page`, `GET /v0/handbook/history`, `GET /v0/handbook/diff`, `POST /v0/handbook/restore`, `GET /v0/handbook/search`. MCP: `hb_list`, `hb_read`, `hb_search`, `hb_history`, `hb_write`, `hb_restore`.
+
+The log (`hb_log`, Log button) records what each participant did: `change`, `note`, `incident`; `decision` only by admin or trusted, with the decider's own words and date. Lines are never changed or removed.
+
+Who may change a page depends on its class. `own`: its owner (an agent's own page); `domain`: manage layer in that domain, advise proposes; `shared`: admin and trusted, everyone proposes; `rules` (pages under `rules/`, `standards/`, `roles/`): nobody directly, admin and trusted propose and only a trusted human approves. Trusted sets a page's class with `PUT /v0/handbook/meta`. Proposals are kept forever.
+
+## Registers
+
+Registers are typed lists next to the pages: `components` (what the estate is made of, with dependencies, install and manual runbooks and a check), `access`, `roles`, `repos` and `waiting`. Admin and trusted add entries; `roles` only a trusted human. Admin and trusted define new registers with `PUT /v0/registers/{name}` or `reg_define`. `GET /v0/registers/checks` lists what needs attention; `GET /v0/registers/components/order` gives the order to build the components in. Every component should have a manual path, so the estate can be run without AI.
+
+## Values and the rendered copy
+
+Pages hold `{{placeholders}}`; the real text (host names and the like, never secrets) is in the values list: `GET|PUT /v0/handbook/values`, admin and trusted only. `hub handbook-export DIR` renders the current handbook into a new or empty folder with the values filled in: every page as `path.md`, every register as `registers/NAME.md` and `.json`, and `hub-log.md`. Missing values are listed on stderr. A sync script copies that folder to where read-only agent accounts read it.
+
+A nightly read-only Git copy: `HUB_DB=... HB_GIT=<working tree> scripts/handbook-git-export.sh`. It keeps the placeholders (values never leave the hub), commits only when something changed and pushes when the tree has a remote. The copy is for reading and history; changes are made in the hub.
