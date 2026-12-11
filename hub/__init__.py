@@ -3,4 +3,4 @@
 v0 runs on the Python standard library and SQLite. See docs/adr/0001.
 """
 
-__version__ = "0.1.0b3"
+__version__ = "0.1.0b4"
