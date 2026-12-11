@@ -106,6 +106,8 @@ export function render(text, onLink) {
     if (item.test(line)) {
       const ordered = /^\s*\d/.test(line);
       const list = el(ordered ? "ol" : "ul");
+      // Keep the author's numbers: "46." stays 46, also when a list starts mid-way.
+      if (ordered) list.start = parseInt(line.trim(), 10);
       while (i < lines.length && (item.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && list.lastChild))) {
         if (item.test(lines[i])) {
           const li = el("li");

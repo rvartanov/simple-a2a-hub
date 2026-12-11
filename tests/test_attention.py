@@ -128,3 +128,30 @@ def test_api(world: World) -> None:
         world, "POST", "/v0/attention/act", token, {"item": "x:y", "action": "read"}, {"X-Hub": "1"}
     )
     assert status == 400
+
+
+def test_proposal_card_shows_what_changes_and_the_source(world: World) -> None:
+    h = world.hub
+    handbook.propose(h, world.admin, "rules/house", "# House\n\nOne.\n", 0, "start")
+    first = attention.overview(h, world.trusted)["items"][0]
+    attention.act(h, world.trusted, first["id"], "accept")
+    handbook.propose(
+        h,
+        world.admin,
+        "rules/house",
+        "# House\n\nOne.\nTwo, see https://example.invalid/pr/28.\n",
+        1,
+        "add two (https://example.invalid/design)",
+    )
+    item = next(i for i in attention.overview(h, world.trusted)["items"] if i["type"] == "proposal")
+    assert item["page_title"] == "House" and item["page_class"] == "rules" and not item["new_page"]
+    assert item["added"] == ["Two, see https://example.invalid/pr/28."] and item["removed"] == []
+    assert item["links"] == ["https://example.invalid/design", "https://example.invalid/pr/28"]
+
+
+def test_route_card_names_the_host(world: World) -> None:
+    wake.add_route(world.hub, world.advisor, "push", "https://push.example.invalid/x")
+    item = next(
+        i for i in attention.overview(world.hub, world.trusted)["items"] if i["type"] == "route"
+    )
+    assert item["host"] == "push.example.invalid" and item["route_kind"] == "push"
