@@ -19,14 +19,19 @@ morning (08:00 local).
 
 from __future__ import annotations
 
+import difflib
+import re
 from datetime import datetime, time, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 from hub import handbook, registers, wake
 from hub.model import Kind, MessageKind, Participant, Role, TaskStatus
 from hub.service import Hub, Invalid, NotFound, _now
 
-RECENT_DAYS = 14  # older unread messages are history, not news
+RECENT_DAYS = 14
+PREVIEW_LINES = 12  # changed lines shown on a proposal card
+_URL = re.compile(r"https?://[^\s<>()\[\]\"'`]+")  # older unread messages are history, not news
 _KIND_ORDER = {"decide": 0, "mention": 1, "task": 2, "waiting": 3}
 _SNIPPET = 200
 
@@ -60,6 +65,44 @@ def _snippet(text: str) -> str:
     return text if len(text) <= _SNIPPET else text[: _SNIPPET - 1] + "…"
 
 
+def _links(*texts: str) -> list[str]:
+    """Web addresses named in the texts, in order, at most five."""
+    out: list[str] = []
+    for text in texts:
+        for url in _URL.findall(text or ""):
+            url = url.rstrip(".,;:!?")
+            if url not in out:
+                out.append(url)
+    return out[:5]
+
+
+def _proposal_preview(hub: Hub, actor: Participant, p: dict[str, Any]) -> dict[str, Any]:
+    """What a proposal changes, for a person: page title, added and removed lines."""
+    full = handbook.proposal(hub, actor, p["id"])
+    old = ""
+    if full["base_version"]:
+        old = handbook.read(hub, actor, full["path"], full["base_version"])["body"]
+    added: list[str] = []
+    removed: list[str] = []
+    for line in difflib.unified_diff(old.splitlines(), full["body"].splitlines(), lineterm="", n=0):
+        if line.startswith(("+++", "---", "@@")):
+            continue
+        if line.startswith("+"):
+            added.append(line[1:])
+        elif line.startswith("-"):
+            removed.append(line[1:])
+    meta = handbook._meta_or_default(hub, actor, full["path"])
+    return {
+        "page_title": handbook._title(full["path"], old or full["body"]),
+        "page_class": meta["class"],
+        "new_page": not full["base_version"],
+        "added": added[:PREVIEW_LINES],
+        "removed": removed[:PREVIEW_LINES],
+        "more": max(0, len(added) - PREVIEW_LINES) + max(0, len(removed) - PREVIEW_LINES),
+        "links": _links(p["reason"], "\n".join(added)),
+    }
+
+
 def overview(hub: Hub, actor: Participant) -> dict[str, Any]:
     """Everything that waits for ``actor``, most urgent first, plus unread counts."""
     hub._require(actor.active, "blocked")
@@ -83,6 +126,7 @@ def overview(hub: Hub, actor: Participant) -> dict[str, Any]:
                 "from": p["author"],
                 "at": p["created_at"],
                 "actions": ["accept", "reject"],
+                **_proposal_preview(hub, actor, p),
             }
         )
 
@@ -102,6 +146,8 @@ def overview(hub: Hub, actor: Participant) -> dict[str, Any]:
                     "from": r["participant"],
                     "at": r["created_at"],
                     "url": r["url"],
+                    "route_kind": r["kind"],
+                    "host": urlsplit(r["url"]).hostname or r["url"],
                     "actions": ["approve", "refuse"],
                 }
             )
@@ -133,6 +179,7 @@ def overview(hub: Hub, actor: Participant) -> dict[str, Any]:
                     "from": last.sender,
                     "at": last.created_at,
                     "count": len(direct),
+                    "links": _links(last.text),
                     "conversation": conv.id,
                     "up_to": msgs[-1].seq,
                     "actions": ["open", "read"],
@@ -175,6 +222,7 @@ def overview(hub: Hub, actor: Participant) -> dict[str, Any]:
                 "at": found["created_at"],
                 "conversation": tconv.id,
                 "status": status,
+                "links": _links(found["text"]),
                 "actions": ["done", "refuse"] if status == "accepted" else ["accept", "refuse"],
             }
         )
@@ -190,7 +238,10 @@ def overview(hub: Hub, actor: Participant) -> dict[str, Any]:
                     "type": "waiting",
                     "ref": e["key"],
                     "title": _snippet(str(e["data"].get("what", e["key"]))),
-                    "detail": e["data"].get("since", ""),
+                    "detail": "",
+                    "since": e["data"].get("since", ""),
+                    "page": e["data"].get("page") or "",
+                    "links": _links(str(e["data"].get("what", ""))),
                     "from": e["data"].get("raised_by") or e["author"],
                     "at": e["updated_at"],
                     "actions": ["close"],

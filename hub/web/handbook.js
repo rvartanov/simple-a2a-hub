@@ -183,7 +183,7 @@ export function initHandbook(ctx) {
       b.addEventListener("click", decide(decision));
       row.append(b);
     };
-    if (x.may_decide) { button("accept", "accept", true); button("reject", "reject"); }
+    if (x.may_decide) { button("approve", "accept", true); button("reject", "reject"); }
     if (x.status === "open" && x.author === state.me.id) button("withdraw", "withdraw");
     box.append(row);
     $("hb-body").replaceChildren(box);
@@ -291,4 +291,5 @@ export function initHandbook(ctx) {
       $("hb-diff").textContent = err.message;
     }
   });
+  return { openProposal };
 }

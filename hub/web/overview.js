@@ -1,12 +1,14 @@
 // Overview: what waits for you, with actions. The list comes from the server
 // (GET /v0/attention), so the web page and agents see the same thing.
 "use strict";
-import { formatDateTime } from "/static/ds/i18n.js";
+import { formatDateTime, formatDay } from "/static/ds/i18n.js";
+import { render as renderMarkdown } from "/static/md.js";
 
 const KIND_ICON = { decide: "!", mention: "@", task: "✓", waiting: "…" };
 
 export function initOverview(ctx) {
-  const { $, el, t, api, name, state, openConv } = ctx;
+  const { $, el, t, api, name, state, openConv, openProposal } = ctx;
+  const fill = (key, vars) => Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, v), t(key));
   let data = null;
   let filter = "all";
 
@@ -28,9 +30,49 @@ export function initOverview(ctx) {
     return t("ov-waiting");
   }
 
+  // The question in plain words: what is asked of you.
   function title(item) {
-    if (item.type === "proposal") return `${t("ov-change-to")} ${item.title}`;
+    if (item.type === "proposal") {
+      const key = item.new_page ? "ov-q-newpage" : item.page_class === "rules" ? "ov-q-rule" : "ov-q-page";
+      return fill(key, { page: item.page_title });
+    }
+    if (item.type === "route") return fill("ov-q-route", { who: name(item.from), host: item.host });
     return item.title;
+  }
+
+  function links(item) {
+    const urls = item.links || [];
+    if (!urls.length) return null;
+    const p = el("p", null, "ov-links");
+    p.append(el("span", `${t("ov-source")}: `, "ov-label"));
+    urls.forEach((u, i) => {
+      const a = el("a", u.replace(/^https?:\/\//, "").slice(0, 60));
+      a.href = u;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      if (i) p.append(", ");
+      p.append(a);
+    });
+    return p;
+  }
+
+  // What a proposal changes, readable: the new text rendered, removed lines struck through.
+  function preview(item) {
+    const box = el("div", null, "ov-preview");
+    if (item.added && item.added.length) {
+      box.append(el("p", t(item.new_page ? "ov-newtext" : "ov-added"), "ov-label"));
+      const body = el("div", null, "ds-prose ov-added");
+      body.append(renderMarkdown(item.added.join("\n"), () => {}));
+      box.append(body);
+    }
+    if (item.removed && item.removed.length) {
+      box.append(el("p", t("ov-removed"), "ov-label"));
+      const ul = el("ul", null, "ov-removed");
+      for (const line of item.removed) if (line.trim()) ul.append(el("li", line));
+      box.append(ul);
+    }
+    if (item.more) box.append(el("p", fill("ov-more", { n: item.more }), "meta"));
+    return box;
   }
 
   async function act(item, action, card) {
@@ -42,7 +84,7 @@ export function initOverview(ctx) {
     }
     if (action === "view") {
       $("tab-hb").click();
-      $("hb-proposals").click();
+      openProposal(item.ref);
       return;
     }
     card.querySelectorAll("button").forEach((b) => { b.disabled = true; });
@@ -73,11 +115,22 @@ export function initOverview(ctx) {
     const meta = el("p", null, "ov-meta");
     meta.append(el("span", label(item), "ov-kind"), el("span", ` · ${name(item.from)} · ${formatDateTime(item.at)}`));
     body.append(meta, el("h3", title(item), "ov-title"));
-    if (item.detail) body.append(el("p", item.detail, "ov-detail"));
+    if (item.type === "proposal") {
+      if (item.detail) body.append(el("p", `${t("ov-why")}: ${item.detail}`, "ov-detail"));
+      body.append(preview(item));
+    } else if (item.type === "route") {
+      body.append(el("p", fill("ov-route-detail", { kind: item.route_kind, url: item.url }), "ov-detail"));
+    } else if (item.type === "waiting") {
+      if (item.since) body.append(el("p", `${t("ov-since")} ${formatDay(item.since)}`, "ov-detail"));
+    } else if (item.detail) {
+      body.append(el("p", item.detail, "ov-detail"));
+    }
+    const src = links(item);
+    if (src) body.append(src);
     const row = el("div", null, "row ov-actions");
     const words = { accept: item.type === "task" ? "accept-task" : "approve", reject: "reject", approve: "approve", refuse: item.type === "task" ? "refuse" : "refuse-route", done: "finish", close: "ov-close", read: "ov-read", open: "ov-open" };
     item.actions.forEach((a, i) => row.append(button(t(words[a] || a), i === 0, () => act(item, a, li))));
-    if (item.type === "proposal") row.append(button(t("ov-view"), false, () => act(item, "view", li)));
+    if (item.type === "proposal") row.append(button(t("ov-view-full"), false, () => act(item, "view", li)));
     if (item.conversation && !item.actions.includes("open")) row.append(button(t("ov-open"), false, () => act(item, "open", li)));
     const later = button(t("ov-later"), false, () => act(item, "later", li));
     later.classList.add("ov-later");
@@ -128,10 +181,10 @@ export function initOverview(ctx) {
     if (!state.me) return;
     try {
       data = await api("GET", "/v0/attention");
-      render();
     } catch {
-      // keep the last list; the live stream reconnects and refreshes
+      return; // keep the last list; the live stream reconnects and refreshes
     }
+    render();
   }
 
   function showOverview() {
