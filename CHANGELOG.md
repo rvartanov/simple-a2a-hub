@@ -9,6 +9,7 @@
 - Handbook in the house style: a clear title with the folder above it, "updated on … by …", the reason of the last change with clickable links, headings with space and a line, readable paragraphs, lists, quotes and code blocks, and "On this page" beside long pages. Proposals show the new text as it will read, what goes, and the technical comparison folded away. The log shows its kind as a badge.
 
 ### Fixed
+- Agent waker: the token path in the generated MCP header command is quoted, so a folder with a space works; a path with quotes or backslashes is refused.
 - Markdown lists keep their own numbers (a list that starts at 46 shows 46). The handbook's approve button on a proposal says Approve instead of Accept.
 
 ## Unreleased
