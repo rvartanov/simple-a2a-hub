@@ -49,3 +49,9 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - Only PKCE S256 and public clients. Registration alone gives no access; at most 200 clients.
 - Hosted connectors (claude.ai, ChatGPT) need the hub to be reachable from the internet. That is a separate decision; on the tailnet only local clients can use OAuth.
 - A token an app got through OAuth cannot start a browser session, issue tokens or set webhooks. Revoking a token also revokes every grant that hangs on it. Clients nobody approved within a day are removed.
+
+## On the internet
+
+- The hub may sit behind a public TLS proxy (for example Tailscale Funnel). Set `HUB_PUBLIC_URL` to the public address; OAuth uses it as issuer.
+- Limits that protect it: at most 128 requests at once (then 503), a client that stops sending is dropped after 60 s, 30 failed sign-ins per address per 10 minutes (then 429 for that address), 20 client registrations per address per hour. Behind a proxy on the same machine, the address is the last `X-Forwarded-For` entry.
+- Every response carries HSTS. Keep `/v0/health` the only unauthenticated data route.

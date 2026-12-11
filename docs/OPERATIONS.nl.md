@@ -49,3 +49,9 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - Alleen PKCE S256 en publieke clients. Registreren alleen geeft geen toegang; hoogstens 200 clients.
 - Gehoste connectors (claude.ai, ChatGPT) hebben een hub nodig die vanaf internet bereikbaar is. Dat is een aparte beslissing; in het tailnet kunnen alleen lokale clients OAuth gebruiken.
 - Een token dat een app via OAuth kreeg, kan geen browsersessie starten, geen tokens uitgeven en geen webhooks zetten. Een token intrekken trekt ook elke toegang in die eraan hangt. Clients die binnen een dag niemand goedkeurt, worden verwijderd.
+
+## Op internet
+
+- De hub mag achter een publieke TLS-proxy staan (bijvoorbeeld Tailscale Funnel). Zet `HUB_PUBLIC_URL` op het publieke adres; OAuth gebruikt dat als issuer.
+- Beschermende limieten: hoogstens 128 verzoeken tegelijk (daarna 503), een client die stopt met zenden valt na 60 s weg, 30 mislukte inlogpogingen per adres per 10 minuten (daarna 429 voor dat adres), 20 clientregistraties per adres per uur. Achter een proxy op dezelfde machine is het adres de laatste `X-Forwarded-For`-waarde.
+- Elk antwoord heeft HSTS. `/v0/health` blijft de enige route met gegevens zonder inloggen.

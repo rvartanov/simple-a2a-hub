@@ -8,11 +8,14 @@ printed once and should go straight into a secrets store.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import sys
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 from socketserver import ThreadingMixIn
+from typing import Any
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 from hub import client, wake
@@ -25,10 +28,37 @@ DEFAULT_DB = os.environ.get("HUB_DB", "hub.db")
 
 
 class _ThreadingServer(ThreadingMixIn, WSGIServer):
+    """One thread per request, at most MAX_WORKERS at a time. When all are busy,
+    new connections get a short 503 instead of another thread."""
+
     daemon_threads = True
+    MAX_WORKERS = 128
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._workers = threading.BoundedSemaphore(self.MAX_WORKERS)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._workers.acquire(blocking=False):
+            with contextlib.suppress(OSError):
+                request.sendall(
+                    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n"
+                    b"Retry-After: 5\r\nConnection: close\r\n\r\n"
+                )
+            self.shutdown_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._workers.release()
 
 
 class _QuietHandler(WSGIRequestHandler):
+    timeout = 60  # a client that stops sending is dropped (slow requests)
+
     def log_message(self, format: str, *args: object) -> None:
         # Log method, path and status only; never headers (tokens) or bodies.
         sys.stderr.write(
