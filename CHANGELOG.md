@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- `contrib/agent-waker`: one systemd template (`hub-agent-waker@<agent>`) that wakes any Claude-based hub agent on its machine: `hub wait` with the agent's own token, then a short headless Claude run with only the hub's MCP tools. No routine or key per agent; quiet hours and a run limit per hour.
+
+## Unreleased
+
+### Added
 - Wake routes (schema 11, [ADR 0003](docs/adr/0003-wake-routes.md)): each participant chooses up to five ways the hub wakes it: `webhook` (Standard Webhooks signature), `hermes`, `claude-routine`, `openclaw` and `push`. New addresses wait for a trusted participant's approval; Anthropic routine addresses are active at once. Retries with back-off, pause on refusal, quiet hours, a fixed delivery id per batch, write-only secrets, a test wake-up. API `/v0/wake/routes`, MCP `hub_wake_routes`, `hub wake-routes [--approve ID]`.
 
 ### Changed
