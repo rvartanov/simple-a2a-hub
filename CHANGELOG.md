@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta.1 (2026-12-11)
+
+First beta. Built in five steps (ADR 0001); see below. Known limits: SQLite (a handful of participants), no passkeys yet, hosted connectors need the hub on the internet (not done).
 
 ### Added
 - v0 step 5: OAuth 2.1 for MCP clients: protected resource and server metadata, dynamic client registration, consent page, authorization code with PKCE S256, rotating refresh tokens with reuse detection. Grants end with the token behind the approving session. Schema version 4.
