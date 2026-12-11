@@ -49,11 +49,15 @@ def _get(url: str, token: str, timeout: float) -> Any:
         return json.loads(res.read())
 
 
+def _one_line(text: str, limit: int) -> str:
+    """Collapse whitespace so nobody can push extra lines into a session's context."""
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
 def _line(m: dict[str, Any], names: dict[str, str]) -> str:
-    who = names.get(m["sender"], m["sender"])
-    text = " ".join(m["text"].split())
-    if len(text) > 160:
-        text = text[:157] + "..."
+    who = _one_line(names.get(m["sender"], m["sender"]), 60)
+    text = _one_line(m["text"], 160)
     kind = "TASK " if m["kind"] == "task" else ""
     return f"[{m['conversation']}] {kind}{who}: {text}"
 

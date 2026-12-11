@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import secrets
 import sys
 import threading
 import urllib.request
@@ -28,9 +29,19 @@ MAX_FAILS = 10
 Sender = Callable[[str, bytes, dict[str, str]], int]
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None  # a webhook answer that redirects counts as a failure
+
+
+# No proxies from the environment and no redirects: the call goes exactly to the
+# address a trusted participant set.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
 def _send(url: str, body: bytes, headers: dict[str, str]) -> int:
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310
-    with urllib.request.urlopen(req, timeout=5) as res:  # noqa: S310 - URL set by an admin
+    with _OPENER.open(req, timeout=3) as res:
         return int(res.status)
 
 
@@ -76,6 +87,8 @@ def run_once(hub: Hub, send: Sender = _send) -> int:
             "tasks": [m.id for m in messages if m.assignee == actor.id],
             "after": row["webhook_cursor"],
             "up_to": cursor,
+            "sent_at": _ts(now),  # receivers refuse old calls (replays)
+            "delivery": secrets.token_hex(8),
         }
         body = json.dumps(payload).encode()
         sig = hmac.new(row["webhook_secret"].encode(), body, hashlib.sha256).hexdigest()
@@ -88,15 +101,16 @@ def run_once(hub: Hub, send: Sender = _send) -> int:
         if ok:
             hub.conn.execute(
                 "UPDATE wake_pref SET webhook_cursor = ?, webhook_fails = 0, webhook_due = NULL"
-                " WHERE participant = ?",
-                (cursor, actor.id),
+                " WHERE participant = ? AND webhook_secret = ?",
+                (cursor, actor.id, row["webhook_secret"]),
             )
         else:
             fails = row["webhook_fails"] + 1
             due = now + timedelta(seconds=min(3600, 5 * 2**fails))
             hub.conn.execute(
-                "UPDATE wake_pref SET webhook_fails = ?, webhook_due = ? WHERE participant = ?",
-                (fails, _ts(due), actor.id),
+                "UPDATE wake_pref SET webhook_fails = ?, webhook_due = ?"
+                " WHERE participant = ? AND webhook_secret = ?",
+                (fails, _ts(due), actor.id, row["webhook_secret"]),
             )
     return calls
 

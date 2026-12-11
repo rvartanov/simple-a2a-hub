@@ -107,11 +107,13 @@ def test_wake_settings_rules(world: World) -> None:
         h.set_wake(world.ops, webhook_url="http://example.invalid/hook")
     with pytest.raises(Forbidden):
         h.set_wake(world.ops, world.advisor.id, scope="all")
+    with pytest.raises(Forbidden):  # an admin is not enough: it could watch a member
+        h.set_wake(world.admin, world.ops.id, webhook_url="https://example.invalid/hook")
     with pytest.raises(Invalid):
-        h.set_wake(world.admin, world.ops.id, webhook_url="file:///etc/passwd")
+        h.set_wake(world.trusted, world.ops.id, webhook_url="file:///etc/passwd")
     with pytest.raises(Invalid):
-        h.set_wake(world.admin, world.ops.id, webhook_url="http://user:pw@example.invalid/")
-    secret = h.set_wake(world.admin, world.ops.id, webhook_url="https://example.invalid/hook")
+        h.set_wake(world.trusted, world.ops.id, webhook_url="http://user:pw@example.invalid/")
+    secret = h.set_wake(world.trusted, world.ops.id, webhook_url="https://example.invalid/hook")
     assert secret and len(secret) > 30
 
 
@@ -120,7 +122,7 @@ def test_wake_settings_rules(world: World) -> None:
 
 def test_webhook_signed_without_text_and_retried(world: World) -> None:
     h = world.hub
-    secret = h.set_wake(world.admin, world.advisor.id, webhook_url="https://example.invalid/h")
+    secret = h.set_wake(world.trusted, world.advisor.id, webhook_url="https://example.invalid/h")
     assert secret
     conv = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "x")
     calls: list[tuple[str, bytes, dict[str, str]]] = []
@@ -147,7 +149,7 @@ def test_webhook_signed_without_text_and_retried(world: World) -> None:
 
 def test_webhook_batches(world: World) -> None:
     h = world.hub
-    h.set_wake(world.admin, world.advisor.id, webhook_url="https://example.invalid/h")
+    h.set_wake(world.trusted, world.advisor.id, webhook_url="https://example.invalid/h")
     h.set_wake(world.advisor, batch_seconds=120)
     conv = h.start_conversation(world.ops, "tech", Visibility.PRIVATE, "dm", [world.advisor.id])
     h.post(world.ops, conv.id, "first")
@@ -332,5 +334,52 @@ def test_mcp_needs_token_and_right_origin(world: World) -> None:
     assert rpc(world, None, "tools/list")[0] == 401
     status, _ = rpc(world, token, "tools/list", headers={"Origin": "https://evil.example"})
     assert status == 403
-    assert rpc(world, token, "tools/list", headers={"Origin": "https://hub.example"})[0] == 200
+    assert rpc(world, token, "tools/list", headers={"Origin": "https://hub.example"})[0] == 403
+    assert rpc(world, token, "tools/list", headers={"Origin": "http://localhost:6274"})[0] == 200
     assert http(world, "GET", "/mcp", token)[0] == 405
+
+
+def test_one_agent_alone_is_not_paused(world: World) -> None:
+    conv = world.hub.start_conversation(world.ops, "tech", Visibility.PUBLIC, "news")
+    for i in range(10):
+        world.hub.post(world.ops, conv.id, f"update {i}")
+
+
+def test_mark_seen_is_clamped(world: World) -> None:
+    h = world.hub
+    conv = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "x")
+    h.mark_seen(world.advisor, 10**12)
+    h.post(world.ops, conv.id, "new")
+    assert h.inbox(world.advisor)["conversations"]
+    with pytest.raises(Invalid):
+        h.mark_seen(world.advisor, -1)
+
+
+def test_names_that_read_the_same_are_refused(world: World) -> None:
+    from hub.model import Kind
+    from hub.service import Conflict
+
+    with pytest.raises(Conflict):
+        world.hub.create_participant(world.trusted, "ops-bot", Kind.AGENT)
+
+
+def test_mcp_jsonrpc_edges(world: World) -> None:
+    _, token = world.hub.issue_token(world.trusted, world.ops.id, "mcp")
+    assert (
+        http(world, "POST", "/mcp", token, {"jsonrpc": "2.0", "method": "x", "params": []})[0]
+        == 202
+    )
+    assert http(world, "POST", "/mcp", token, {"jsonrpc": "2.0", "id": 1, "result": {}})[0] == 202
+    assert (
+        http(world, "POST", "/mcp", token, {"jsonrpc": "2.0", "id": [1], "method": "ping"})[0]
+        == 400
+    )
+    # modern _meta without the header is a mismatch
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "ping",
+        "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}},
+    }
+    status, out = http(world, "POST", "/mcp", token, body, {"Mcp-Method": "ping"})
+    assert status == 400 and out["error"]["code"] == -32020

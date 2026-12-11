@@ -33,7 +33,7 @@ from enum import Enum
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 from hub import mcp
 from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
@@ -442,6 +442,7 @@ def make_app(
     stream_seconds: float = 900.0,
     streams_per_participant: int = 4,
     streams_total: int = 64,
+    public_url: str | None = None,
 ) -> Callable[[Environ, StartResponse], Iterable[bytes]]:
     """Build the WSGI app. ``hub_factory`` gives a Hub per request (own connection)."""
     slots = _StreamSlots(streams_per_participant, streams_total)
@@ -489,7 +490,15 @@ def make_app(
                     expired = f"{COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"
                     return _reply(start, 200, {"ok": True}, [("Set-Cookie", expired)])
                 if path == "/mcp":
-                    return _mcp(hub, environ, start, method, wait_poll=poll, slots=slots)
+                    return _mcp(
+                        hub,
+                        environ,
+                        start,
+                        method,
+                        wait_poll=poll,
+                        slots=slots,
+                        public_url=public_url,
+                    )
                 actor, recheck = _actor(hub, environ, method)
                 query = parse_qs(environ.get("QUERY_STRING", ""))
                 if path == "/v0/wait" and method == "GET":
@@ -579,6 +588,16 @@ def _wait(
         slots.give_back(actor.id)
 
 
+def _origin_ok(origin: str, public_url: str | None) -> bool:
+    parts = urlsplit(origin)
+    if parts.hostname in ("localhost", "127.0.0.1", "::1"):
+        return True
+    if public_url:
+        own = urlsplit(public_url)
+        return (parts.scheme, parts.netloc) == (own.scheme, own.netloc)
+    return False
+
+
 def _mcp(
     hub: Hub,
     environ: Environ,
@@ -586,11 +605,12 @@ def _mcp(
     method: str,
     wait_poll: float,
     slots: _StreamSlots,
+    public_url: str | None,
 ) -> Iterable[bytes]:
     origin = environ.get("HTTP_ORIGIN")
-    host = environ.get("HTTP_HOST", "")
-    if origin is not None and origin.split("://", 1)[-1] != host:
-        # DNS rebinding guard: a browser page from elsewhere may not call us.
+    if origin is not None and not _origin_ok(origin, public_url):
+        # Browsers send Origin; only our own page or a local address may call us.
+        # (A bearer token is needed anyway, which a foreign page does not have.)
         return _reply(
             start, 403, {"jsonrpc": "2.0", "error": {"code": -32600, "message": "bad origin"}}
         )
@@ -610,12 +630,23 @@ def _mcp(
         return _reply(
             start, e.status, {"jsonrpc": "2.0", "error": {"code": -32700, "message": e.message}}
         )
-    if not slots.take(actor.id):
-        raise TooManyStreams("too many open requests")
+    held = mcp.needs_slot(body)
+    if held and not slots.take(actor.id):
+        rid = body.get("id") if isinstance(body.get("id"), str | int) else None
+        return _reply(
+            start,
+            429,
+            {
+                "jsonrpc": "2.0",
+                "id": rid,
+                "error": {"code": -32000, "message": "too many open waits"},
+            },
+        )
     try:
         status, payload = mcp.handle(hub, actor, recheck, headers, body, wait_poll)
     finally:
-        slots.give_back(actor.id)
+        if held:
+            slots.give_back(actor.id)
     if payload is None:
         start("202 Accepted", [("Content-Length", "0"), *_SECURITY_HEADERS])
         return [b""]

@@ -110,7 +110,7 @@ def _run(args: argparse.Namespace) -> int:
         return client.run(args)
     if args.cmd == "serve":
         _hub(args.db).conn.close()  # create or migrate once, before serving
-        app = make_app(lambda: _hub(args.db))
+        app = make_app(lambda: _hub(args.db), public_url=os.environ.get("HUB_PUBLIC_URL"))
         if not args.no_webhooks:
             wake.start_thread(lambda: _hub(args.db))
         with make_server(

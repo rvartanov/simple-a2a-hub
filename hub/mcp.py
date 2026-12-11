@@ -307,7 +307,10 @@ def _call_tool(
     if name == "hub_inbox":
         return hub.inbox(actor)
     if name == "hub_mark_seen":
-        hub.mark_seen(actor, _arg(args, "up_to", int))
+        up_to = _arg(args, "up_to", int)
+        if up_to < 0:
+            raise McpError(INVALID_PARAMS, "up_to must be 0 or more")
+        hub.mark_seen(actor, up_to)
         return {"ok": True}
     if name == "hub_wake_settings":
         scope = _arg(args, "scope", str, False)
@@ -322,7 +325,8 @@ def _version(headers: Mapping[str, str], params: Mapping[str, Any]) -> str:
     meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
     body_version = meta.get("io.modelcontextprotocol/protocolVersion") if meta else None
     header_version = headers.get("mcp-protocol-version")
-    if body_version and header_version and body_version != header_version:
+    if body_version and body_version != header_version:
+        # Modern requests carry the version in both places, and they must agree.
         raise McpError(HEADER_MISMATCH, "Header mismatch: MCP-Protocol-Version", 400)
     version = body_version or header_version or "2025-03-26"
     if version not in SUPPORTED:
@@ -335,6 +339,16 @@ def _version(headers: Mapping[str, str], params: Mapping[str, Any]) -> str:
     return str(version)
 
 
+def needs_slot(body: Any) -> bool:
+    """Only a waiting call holds a connection open for long."""
+    return (
+        isinstance(body, dict)
+        and body.get("method") == "tools/call"
+        and isinstance(body.get("params"), dict)
+        and body["params"].get("name") == "hub_wait"
+    )
+
+
 def handle(
     hub: Hub,
     actor: Participant,
@@ -344,20 +358,25 @@ def handle(
     wait_poll: float = 1.0,
 ) -> tuple[int, Any]:
     """Handle one POST. Returns (HTTP status, JSON body or None for 202)."""
-    if not isinstance(body, dict) or body.get("jsonrpc") != "2.0" or "method" not in body:
-        return 400, {
-            "jsonrpc": "2.0",
-            "error": {"code": INVALID_REQUEST, "message": "not a JSON-RPC request"},
-        }
-    rid = body.get("id")
+    bad = {
+        "jsonrpc": "2.0",
+        "error": {"code": INVALID_REQUEST, "message": "not a JSON-RPC request"},
+    }
+    if not isinstance(body, dict) or body.get("jsonrpc") != "2.0":
+        return 400, bad
+    if "method" not in body:
+        # A response from the client: we never ask it anything, so just accept it.
+        return (202, None) if "result" in body or "error" in body else (400, bad)
+    if "id" not in body:
+        return 202, None  # notification: nothing to answer
+    rid = body["id"]
+    if isinstance(rid, bool) or not isinstance(rid, str | int):
+        return 400, bad
     method = body["method"]
-    params = body.get("params") or {}
-    is_notification = "id" not in body
+    params = body.get("params", {})
     try:
         if not isinstance(params, dict) or not isinstance(method, str):
-            raise McpError(INVALID_REQUEST, "bad params")
-        if is_notification:
-            return 202, None
+            raise McpError(INVALID_REQUEST, "params must be an object")
         if method == "initialize":  # legacy handshake
             asked = params.get("protocolVersion")
             chosen = asked if asked in LEGACY else LEGACY[0]

@@ -134,6 +134,11 @@ def _message(row: sqlite3.Row) -> Message:
     )
 
 
+def _mention_key(name: str) -> str:
+    """How a name is matched in an @mention: no spaces, _ - or ., any case."""
+    return re.sub(r"[\s_\-.]", "", name).casefold()
+
+
 def _clean(value: str, what: str, limit: int) -> str:
     value = value.strip()
     if not value:
@@ -243,6 +248,11 @@ class Hub:
         if role is not Role.MEMBER:
             self._require(policy.can_set_role(actor), "only a trusted participant sets roles")
         name = _clean(name, "name", MAX_NAME)
+        if any(
+            _mention_key(r["name"]) == _mention_key(name)
+            for r in self.conn.execute("SELECT name FROM participant").fetchall()
+        ):
+            raise Conflict("a participant with that name (or one that reads the same) exists")
         p = Participant(id=_new_id("p"), name=name, kind=kind, role=role, active=True)
         with self._tx() as c:
             try:
@@ -661,9 +671,7 @@ class Hub:
         """
         rows = self.conn.execute("SELECT id, name FROM participant WHERE active = 1").fetchall()
 
-        def key(name: str) -> str:
-            return re.sub(r"[\s_\-.]", "", name).casefold()
-
+        key = _mention_key
         by_key = {key(r["name"]): r["id"] for r in rows}
         ids = {r["id"] for r in rows}
         found: list[str] = []
@@ -679,16 +687,21 @@ class Hub:
         return list(dict.fromkeys(found))
 
     def _check_agent_turns(self, actor: Participant, cid: str) -> None:
-        """Stop agents from talking among themselves for ever: after N agent-only
-        messages in a row, an agent may only write again once a human has."""
+        """Stop agents from talking among themselves for ever: after N messages in
+        a row from two or more agents and no human, an agent may only write again
+        once a human has. One agent posting updates alone is not a loop."""
         if actor.kind is not Kind.AGENT or self.limits.agent_turns <= 0:
             return
         rows = self.conn.execute(
-            "SELECT p.kind FROM message m JOIN participant p ON p.id = m.sender "
+            "SELECT p.kind, m.sender FROM message m JOIN participant p ON p.id = m.sender "
             "WHERE m.conversation = ? ORDER BY m.seq DESC LIMIT ?",
             (cid, self.limits.agent_turns),
         ).fetchall()
-        if len(rows) >= self.limits.agent_turns and all(r["kind"] == "agent" for r in rows):
+        if (
+            len(rows) >= self.limits.agent_turns
+            and all(r["kind"] == "agent" for r in rows)
+            and len({r["sender"] for r in rows}) >= 2
+        ):
             raise Paused("agents paused here until a human writes")
 
     def is_direct(self, actor: Participant, msg: Message, conv: Conversation) -> bool:
@@ -755,6 +768,9 @@ class Hub:
         }
 
     def mark_seen(self, actor: Participant, seq: int) -> None:
+        if seq < 0:
+            raise Invalid("up_to must be 0 or more")
+        seq = min(seq, self.last_seq())
         with self._tx() as c:
             c.execute(
                 "INSERT INTO inbox_seen (participant, seq) VALUES (?, ?) ON CONFLICT"
@@ -802,7 +818,9 @@ class Hub:
             raise Invalid("batch_seconds is between 0 and 3600")
         secret: str | None = None
         if webhook_url is not None:
-            self._require(policy.can_administer(actor), "only an administrator sets a webhook")
+            # The hub will call this address and report on someone's messages to it,
+            # so only a trusted participant chooses it.
+            self._require(policy.can_set_role(actor), "only a trusted participant sets a webhook")
             if (
                 not re.fullmatch(r"https?://[^\s/@]+(/[^\s]*)?", webhook_url)
                 or len(webhook_url) > 500
