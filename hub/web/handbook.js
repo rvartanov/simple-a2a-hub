@@ -11,7 +11,7 @@ export function initHandbook(ctx) {
     hb.page = null;
     $("layout").classList.add("open");
     $("hb-title").textContent = title;
-    $("hb-meta").textContent = meta;
+    setHead({ crumbs: `${t("handbook")} › ${t("registers")}`, meta });
     $("hb-body").replaceChildren(...nodes);
     show("hb-body");
   } });
@@ -26,6 +26,55 @@ export function initHandbook(ctx) {
       else if (seg && seg !== ".") parts.push(seg.toLowerCase());
     }
     return parts.join("/");
+  }
+
+  // "standards/design-rules" -> "Standards › Design rules": folder names read as words.
+  function pretty(folder) {
+    return folder.split("/").map((w) => w.charAt(0).toUpperCase() + w.slice(1).replace(/-/g, " ")).join(" › ");
+  }
+
+  function setHead({ crumbs = "", meta = "", reason = "" }) {
+    $("hb-crumbs").textContent = crumbs;
+    $("hb-meta").textContent = meta;
+    // Web addresses in the reason become links, so the source is one click away.
+    const box = $("hb-reason");
+    box.replaceChildren();
+    for (const part of reason.split(/(https?:\/\/[^\s<>()"']+)/)) {
+      if (/^https?:\/\//.test(part)) {
+        const url = part.replace(/[.,;:!?]+$/, "");
+        const a = el("a", url.replace(/^https?:\/\//, ""));
+        a.href = url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        box.append(a, part.slice(url.length));
+      } else if (part) box.append(part);
+    }
+    $("hb-reason").hidden = !reason;
+    $("hb-toc").hidden = true;
+  }
+
+  // Give headings an anchor and list the main ones beside a long page.
+  function contents(root) {
+    const used = new Set();
+    const heads = [...root.querySelectorAll("h2, h3, h4")];
+    for (const h of heads) {
+      let id = h.textContent.toLowerCase().trim().replace(/[^a-z0-9\u00c0-\u024f]+/g, "-").replace(/^-|-$/g, "") || "kop";
+      while (used.has(id)) id += "-";
+      used.add(id);
+      h.id = `hb-${id}`;
+    }
+    const main = heads.filter((h) => h.tagName === "H2" || h.tagName === "H3");
+    const list = $("hb-toc-list");
+    list.replaceChildren();
+    for (const h of main) {
+      const li = el("li");
+      const a = el("a", h.textContent);
+      a.href = `#${h.id}`;
+      a.addEventListener("click", (e) => { e.preventDefault(); h.scrollIntoView({ behavior: "smooth", block: "start" }); h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); });
+      li.append(a);
+      list.append(li);
+    }
+    $("hb-toc").hidden = main.length < 3;
   }
 
   function show(which) {
@@ -45,7 +94,7 @@ export function initHandbook(ctx) {
       const f = p.path.includes("/") ? p.path.slice(0, p.path.lastIndexOf("/")) : "";
       if (f !== folder) {
         folder = f;
-        if (f) list.append(el("li", f, "hb-folder"));
+        if (f) list.append(el("li", pretty(f), "hb-folder"));
       }
       const li = el("li");
       const b = el("button");
@@ -65,7 +114,7 @@ export function initHandbook(ctx) {
       page = await api("GET", `/v0/handbook/page?path=${encodeURIComponent(path)}${version ? `&version=${version}` : ""}`);
     } catch (err) {
       $("hb-title").textContent = path;
-      $("hb-meta").textContent = err.message;
+      setHead({ crumbs: t("handbook"), meta: err.message });
       $("hb-body").replaceChildren();
       hb.page = null;
       show("hb-body");
@@ -74,15 +123,20 @@ export function initHandbook(ctx) {
     hb.page = page;
     $("layout").classList.add("open");
     $("hb-title").textContent = page.title;
+    const folder = page.path.includes("/") ? page.path.slice(0, page.path.lastIndexOf("/")) : "";
     const old = page.version !== page.current_version ? ` · ${t("oldversion")} ${page.current_version}` : "";
-    $("hb-meta").textContent = `${page.path} · ${t("version")} ${page.version}${old} · ${name(page.author)} · ${formatDateTime(page.created_at)}`
-      + (page.reason ? ` · ${page.reason}` : "");
+    const open = page.open_proposals ? ` · ${page.open_proposals} ${t("openproposals")}` : "";
+    setHead({
+      crumbs: [t("handbook"), folder && pretty(folder)].filter(Boolean).join(" › "),
+      meta: `${t("updated")} ${formatDateTime(page.created_at)} ${t("by")} ${name(page.author)} · ${t("version")} ${page.version}${old}${open}`,
+      reason: page.reason ? `${t("lastchange")}: ${page.reason}` : "",
+    });
     // The title is shown above; leave the page's own first heading out.
     $("hb-body").replaceChildren(render(page.body.replace(/^\s*#\s+[^\n]*\n?/, ""), (href) => openPage(resolve(page.path, href))));
+    contents($("hb-body"));
     const latest = page.version === page.current_version;
     $("hb-edit").hidden = !latest || !(page.may_edit || page.may_propose);
     $("hb-edit").textContent = t(page.may_edit ? "edit" : "propose");
-    if (page.open_proposals) $("hb-meta").textContent += ` · ${page.open_proposals} ${t("openproposals")}`;
     show("hb-body");
     loadPages();
   }
@@ -121,13 +175,16 @@ export function initHandbook(ctx) {
     hb.page = null;
     $("layout").classList.add("open");
     $("hb-title").textContent = t("log");
-    $("hb-meta").textContent = "";
+    setHead({ crumbs: t("handbook") });
     const lines = await api("GET", "/v0/handbook/log?limit=100");
-    const list = el("ul", null, "list");
+    if (!hb.pages.length) await loadPages();
+    const list = el("ul", null, "hb-log");
     for (const x of lines) {
-      const li = el("li");
-      li.append(el("p", `${formatDateTime(x.created_at)} · ${name(x.author)} · ${t("kind_" + x.kind)}`
-        + (x.page ? ` · ${x.page}` : ""), "meta"), el("p", x.text));
+      const li = el("li", null, `hb-log-${x.kind}`);
+      const meta = el("p", null, "meta");
+      meta.append(el("span", t("kind_" + x.kind), "badge"), ` ${formatDateTime(x.created_at)} · ${name(x.author)}`
+        + (x.page ? ` · ${pageTitle(x.page)}` : ""));
+      li.append(meta, el("p", x.text, "hb-log-text"));
       list.append(li);
     }
     if (!lines.length) list.append(el("li", t("nolog"), "meta"));
@@ -139,15 +196,18 @@ export function initHandbook(ctx) {
     hb.page = null;
     $("layout").classList.add("open");
     $("hb-title").textContent = t("proposals");
-    $("hb-meta").textContent = "";
+    setHead({ crumbs: t("handbook") });
     const items = await api("GET", "/v0/handbook/proposals");
-    const list = el("ul", null, "list");
+    if (!hb.pages.length) await loadPages();
+    const list = el("ul", null, "list hb-plist");
     for (const x of items) {
       const li = el("li");
       const b = el("button");
       b.type = "button";
-      b.append(el("span", `${x.path} · ${name(x.author)} · ${formatDateTime(x.created_at)}`
-        + (x.reason ? ` · ${x.reason}` : ""), "grow"));
+      const text = el("span", null, "grow");
+      text.append(el("strong", pageTitle(x.path)), el("br"), el("span", `${x.reason || ""}`, "hb-plist-why"), el("br"),
+        el("span", `${name(x.author)} · ${formatDateTime(x.created_at)}`, "meta"));
+      b.append(text);
       b.addEventListener("click", () => openProposal(x.id));
       li.append(b);
       list.append(li);
@@ -157,24 +217,56 @@ export function initHandbook(ctx) {
     show("hb-body");
   }
 
+  function pageTitle(path) {
+    const p = hb.pages.find((x) => x.path === path);
+    return p ? p.title : path;
+  }
+
+  // A proposal for a person: what is asked, why, the new text as it will read,
+  // what goes, and the technical comparison folded away.
   async function openProposal(id) {
     const x = await api("GET", `/v0/handbook/proposals/${encodeURIComponent(id)}`);
+    if (!hb.pages.length) await loadPages();
     hb.page = null;
     $("layout").classList.add("open");
-    $("hb-title").textContent = `${t("proposal")}: ${x.path}`;
-    $("hb-meta").textContent = `${name(x.author)} · ${formatDateTime(x.created_at)} · ${t("status_" + x.status)}`
-      + (x.reason ? ` · ${x.reason}` : "") + (x.note ? ` · ${x.note}` : "");
-    const box = el("div", null, "stack");
-    const pre = el("pre", x.diff || t("nochange"), "hb-diff");
-    box.append(pre);
-    const row = el("div", null, "row");
+    const title = pageTitle(x.path);
+    $("hb-title").textContent = x.base_version ? `${t("proposal")}: ${title}` : `${t("newpage")}: ${title}`;
+    setHead({
+      crumbs: `${t("handbook")} › ${t("proposals")}`,
+      meta: `${t("from")} ${name(x.author)} · ${formatDateTime(x.created_at)} · ${t("status_" + x.status)}`,
+      reason: x.reason ? `${t("why")}: ${x.reason}` + (x.note ? ` · ${x.note}` : "") : "",
+    });
+    const added = [];
+    const removed = [];
+    for (const line of (x.diff || "").split("\n")) {
+      if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("@@")) continue;
+      if (line.startsWith("+")) added.push(line.slice(1));
+      else if (line.startsWith("-")) removed.push(line.slice(1));
+    }
+    const box = el("div", null, "hb-proposal");
+    const status = el("p", "", "error");
+    status.setAttribute("role", "alert");
+    if (added.some((l) => l.trim())) {
+      box.append(el("h3", t(x.base_version ? "added" : "newtext")));
+      const body = el("div", null, "ds-prose hb-added");
+      body.append(render(added.join("\n"), () => {}));
+      box.append(body);
+    }
+    if (removed.some((l) => l.trim())) {
+      box.append(el("h3", t("removed")));
+      const ul = el("ul", null, "hb-removed");
+      for (const l of removed) if (l.trim()) ul.append(el("li", l));
+      box.append(ul);
+    }
+    if (!added.length && !removed.length) box.append(el("p", t("nochange"), "meta"));
+    const row = el("div", null, "row hb-decide");
     const decide = (decision) => async () => {
       try {
         await api("POST", `/v0/handbook/proposals/${encodeURIComponent(id)}/decision`, { decision });
         await openProposal(id);
         loadPages();
       } catch (err) {
-        pre.textContent = err.message;
+        status.textContent = err.message;
       }
     };
     const button = (label, decision, primary) => {
@@ -185,7 +277,10 @@ export function initHandbook(ctx) {
     };
     if (x.may_decide) { button("approve", "accept", true); button("reject", "reject"); }
     if (x.status === "open" && x.author === state.me.id) button("withdraw", "withdraw");
-    box.append(row);
+    box.append(row, status);
+    const tech = el("details", null, "ds-collapsible hb-tech");
+    tech.append(el("summary", t("technical")), el("pre", x.diff || t("nochange"), "hb-diff"));
+    box.append(tech);
     $("hb-body").replaceChildren(box);
     show("hb-body");
   }
