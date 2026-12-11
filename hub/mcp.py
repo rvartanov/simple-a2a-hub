@@ -162,6 +162,34 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "hb_log",
+        "description": "Add a line to the handbook log: what you did (change), a note, an"
+        " incident, or (admin/trusted) a decision with the decider's own words and date.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["note", "change", "decision", "incident"]},
+                "text": {"type": "string"},
+                "page": {"type": "string"},
+            },
+            "required": ["text"],
+        },
+    },
+    {
+        "name": "hb_log_read",
+        "description": "Read the handbook log, newest first. Filter by author or kind;"
+        " before pages back.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "author": {"type": "string"},
+                "kind": {"type": "string"},
+                "before": {"type": "integer"},
+                "limit": {"type": "integer"},
+            },
+        },
+    },
+    {
         "name": "hub_conversations",
         "description": "Conversations you may read.",
         "inputSchema": {"type": "object", "properties": {}},
@@ -377,6 +405,23 @@ def _call_tool(
             _arg(args, "version", int),
             _arg(args, "base_version", int),
             _arg(args, "reason", str, False) or "",
+        )
+    if name == "hb_log":
+        return handbook.log(
+            hub,
+            actor,
+            _arg(args, "kind", str, False) or "note",
+            _arg(args, "text", str),
+            _arg(args, "page", str, False) or None,
+        )
+    if name == "hb_log_read":
+        return handbook.read_log(
+            hub,
+            actor,
+            _arg(args, "author", str, False) or None,
+            _arg(args, "kind", str, False) or None,
+            _arg(args, "before", int, False) or 0,
+            _arg(args, "limit", int, False) or 50,
         )
     if name == "hub_conversations":
         return hub.list_conversations(actor)

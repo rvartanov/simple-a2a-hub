@@ -207,3 +207,63 @@ def search(hub: Hub, actor: Participant, text: str, limit: int = 20) -> list[dic
         (query, max(1, min(limit, 50))),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+LOG_KINDS = ("note", "change", "decision", "incident")
+MAX_LOG = 4000
+
+
+def log(
+    hub: Hub, actor: Participant, kind: str, text: str, page: str | None = None
+) -> dict[str, Any]:
+    """Add a line to the log. Every active participant logs its own work;
+    a decision is recorded only by admin or trusted."""
+    hub._require(actor.active and not actor.delegated, "you may not write to the log")
+    if kind not in LOG_KINDS:
+        raise Invalid("kind is one of " + ", ".join(LOG_KINDS))
+    if kind == "decision":
+        hub._require(policy.can_administer(actor), "only admin or trusted record decisions")
+    text = _clean(text, MAX_LOG, "text").strip()
+    if not text:
+        raise Invalid("a log line needs text")
+    if page is not None:
+        check_path(page)
+    found = privacy.findings(text)
+    if found:
+        raise Invalid(
+            "the text seems to hold "
+            + ", ".join(sorted(set(found)))
+            + "; write a placeholder like {{name}} instead"
+        )
+    now = _now(hub.clock)
+    with hub._tx() as c:
+        cur = c.execute(
+            "INSERT INTO hb_log (author, token, kind, text, page, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (actor.id, actor.token, kind, text, page, now),
+        )
+        seq = cur.lastrowid
+        hub._audit(actor, "handbook.log", str(seq), kind)
+    return {"seq": seq, "kind": kind, "created_at": now}
+
+
+def read_log(
+    hub: Hub,
+    actor: Participant,
+    author: str | None = None,
+    kind: str | None = None,
+    before: int = 0,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    """Newest first; ``before`` pages back through older lines."""
+    _require_reader(hub, actor)
+    if kind is not None and kind not in LOG_KINDS:
+        raise Invalid("kind is one of " + ", ".join(LOG_KINDS))
+    who = hub.resolve_participant(actor, author) if author else None
+    rows = hub.conn.execute(
+        "SELECT seq, author, kind, text, page, created_at FROM hb_log"
+        " WHERE (?1 IS NULL OR author = ?1) AND (?2 IS NULL OR kind = ?2)"
+        " AND (?3 = 0 OR seq < ?3) ORDER BY seq DESC LIMIT ?4",
+        (who, kind, before, max(1, min(limit, 200))),
+    ).fetchall()
+    return [dict(r) for r in rows]

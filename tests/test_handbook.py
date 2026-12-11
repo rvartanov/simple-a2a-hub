@@ -151,3 +151,25 @@ def test_http_routes(world: World) -> None:
     assert status == 200 and page["body"] == PAGE
     assert call("GET", "/v0/handbook/search", reader, qs="q=runs")[1][0]["path"] == "services/hub"
     assert call("GET", "/v0/handbook/page", reader, qs="path=x&version=abc")[0] == 400
+
+
+def test_log(world: World) -> None:
+    hub = world.hub
+    hb.log(hub, world.ops, "change", "Restarted the hub after an upgrade.", "services/hub")
+    hb.log(hub, world.admin, "decision", "Robert, 11-12-2026: the handbook lives in the hub.")
+    with pytest.raises(Forbidden):
+        hb.log(hub, world.ops, "decision", "I decide.")
+    with pytest.raises(Invalid):
+        hb.log(hub, world.ops, "gossip", "x")
+    with pytest.raises(Invalid):
+        hb.log(hub, world.ops, "note", "box at " + ".".join(["203", "0", "113", "7"]))
+    lines = hb.read_log(hub, world.viewer)
+    assert [x["kind"] for x in lines] == ["decision", "change"]
+    assert hb.read_log(hub, world.viewer, author=world.ops.id)[0]["page"] == "services/hub"
+    assert hb.read_log(hub, world.viewer, kind="decision")[0]["author"] == world.admin.id
+    assert len(hb.read_log(hub, world.viewer, before=lines[0]["seq"])) == 1
+    with pytest.raises(sqlite3.DatabaseError):
+        hub.conn.execute("DELETE FROM hb_log")
+    app = dataclasses.replace(world.ops, delegated=True)
+    with pytest.raises(Forbidden):
+        hb.log(hub, app, "note", "from an app")

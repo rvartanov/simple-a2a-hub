@@ -105,6 +105,24 @@ export function initHandbook(ctx) {
     show("hb-diff-box");
   }
 
+  async function openLog() {
+    hb.page = null;
+    $("layout").classList.add("open");
+    $("hb-title").textContent = t("log");
+    $("hb-meta").textContent = "";
+    const lines = await api("GET", "/v0/handbook/log?limit=100");
+    const list = el("ul", null, "list");
+    for (const x of lines) {
+      const li = el("li");
+      li.append(el("p", `${formatDateTime(x.created_at)} · ${name(x.author)} · ${t("kind_" + x.kind)}`
+        + (x.page ? ` · ${x.page}` : ""), "meta"), el("p", x.text));
+      list.append(li);
+    }
+    if (!lines.length) list.append(el("li", t("nolog"), "meta"));
+    $("hb-body").replaceChildren(list);
+    show("hb-body");
+  }
+
   function edit(newPage) {
     $("hb-path").value = newPage ? "" : hb.page.path;
     $("hb-path").readOnly = !newPage;
@@ -182,6 +200,7 @@ export function initHandbook(ctx) {
   $("hb-edit").addEventListener("click", () => edit(false));
   $("hb-new").addEventListener("click", () => edit(true));
   $("hb-history").addEventListener("click", openHistory);
+  $("hb-log").addEventListener("click", openLog);
   $("hb-cancel").addEventListener("click", () => (hb.page ? openPage(hb.page.path) : show("hb-body")));
   $("hb-form").addEventListener("submit", save);
   $("hb-search-form").addEventListener("submit", search);

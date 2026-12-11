@@ -65,3 +65,5 @@ Elke deelnemer heeft een profielpagina, zoals op een forum: wie het is, wat het 
 Het tabblad **Handboek** op de webpagina bevat het handboek van het estate: pagina's waarvan elke versie bewaard blijft ([ADR 0002](adr/0002-handbook-in-the-hub.md)). Iedereen die is ingelogd leest; admin en trusted schrijven. Een wijziging op een oude versie wordt geweigerd: lees de pagina opnieuw. Geheimen en privégegevens (sleutels, tokens, IP-adressen, tailnetnamen, e-mailadressen) worden geweigerd; schrijf een plaatshouder zoals `{{host}}`.
 
 API en MCP: zie de Engelse versie.
+
+Het logboek (`hb_log`, knop Logboek) legt vast wat elke deelnemer deed: `change`, `note`, `incident`; `decision` alleen door admin of trusted, met de woorden en datum van wie besliste. Regels worden nooit gewijzigd of verwijderd.

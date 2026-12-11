@@ -17,6 +17,8 @@ Routes (all under /v0):
     GET  /handbook/history?path= | /handbook/diff?path=&from=&to=
     POST /handbook/restore                         {"path", "version", "base_version", "reason"?}
     GET  /handbook/search?q=
+    POST /handbook/log                             {"kind"?, "text", "page"?}
+    GET  /handbook/log?author=&kind=&before=&limit=
     DELETE /tokens/{id}
     GET  /conversations
     POST /conversations                            {"domain", "visibility", "title", "members"?}
@@ -209,6 +211,29 @@ def _hb_restore(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, .
 @route("GET", "/handbook/search")
 def _hb_search(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
     return handbook.search(hub, actor, _q(q, "q"))
+
+
+@route("POST", "/handbook/log")
+def _hb_log(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.log(
+        hub,
+        actor,
+        _str(body, "kind", required=False) or "note",
+        _str(body, "text"),
+        _str(body, "page", required=False) or None,
+    )
+
+
+@route("GET", "/handbook/log")
+def _hb_log_read(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return handbook.read_log(
+        hub,
+        actor,
+        _q(q, "author", required=False) or None,
+        _q(q, "kind", required=False) or None,
+        _int(q, "before", 0),
+        _int(q, "limit", 50),
+    )
 
 
 @route("GET", "/participants/{}")

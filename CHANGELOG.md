@@ -4,6 +4,7 @@
 
 ### Added
 - Handbook: wiki pages with every version kept, line changes, restore, search (FTS5), a Handbook tab on the web page, API under `/v0/handbook` and MCP tools `hb_*` (schema 6, [ADR 0002](docs/adr/0002-handbook-in-the-hub.md)).
+- Handbook log: every participant logs changes, notes and incidents; admin and trusted record decisions. Kept forever (schema 7), on the web page, `POST|GET /v0/handbook/log` and MCP `hb_log`, `hb_log_read`.
 - A privacy check refuses secrets and private identifiers in handbook text.
 
 ### Changed

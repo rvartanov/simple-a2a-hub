@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -216,6 +216,23 @@ BEGIN SELECT RAISE(ABORT, 'handbook pages are kept forever'); END;
 CREATE VIRTUAL TABLE hb_search USING fts5(
     path UNINDEXED, title, body, tokenize = 'unicode61 remove_diacritics 2'
 );
+""",
+    7: """
+-- Handbook log: what each participant did or decided. Kept forever.
+CREATE TABLE hb_log (
+    seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+    author     TEXT NOT NULL REFERENCES participant(id),
+    token      TEXT,
+    kind       TEXT NOT NULL CHECK (kind IN ('note', 'change', 'decision', 'incident')),
+    text       TEXT NOT NULL,
+    page       TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX hb_log_author ON hb_log(author, seq);
+CREATE TRIGGER hb_log_fixed BEFORE UPDATE ON hb_log
+BEGIN SELECT RAISE(ABORT, 'the log is kept forever'); END;
+CREATE TRIGGER hb_log_kept BEFORE DELETE ON hb_log
+BEGIN SELECT RAISE(ABORT, 'the log is kept forever'); END;
 """,
 }
 
