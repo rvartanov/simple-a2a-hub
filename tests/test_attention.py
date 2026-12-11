@@ -43,9 +43,10 @@ def test_tasks_with_their_next_actions(world: World) -> None:
     task = h.post(world.ops, conv.id, "fix it", kind=MessageKind.TASK, assignee=world.advisor.id)
     item = next(i for i in attention.overview(h, world.advisor)["items"] if i["kind"] == "task")
     assert item["actions"] == ["accept", "refuse"]
+    # Accepting is the decision: the task leaves the list at once and is
+    # finished later from its conversation (Robert, 11-12-2026).
     attention.act(h, world.advisor, f"task:{task.id}", "accept")
-    item = next(i for i in attention.overview(h, world.advisor)["items"] if i["kind"] == "task")
-    assert item["actions"] == ["done", "refuse"]
+    assert not [i for i in attention.overview(h, world.advisor)["items"] if i["kind"] == "task"]
     attention.act(h, world.advisor, f"task:{task.id}", "done")
     assert not [i for i in attention.overview(h, world.advisor)["items"] if i["kind"] == "task"]
 

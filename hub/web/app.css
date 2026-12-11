@@ -66,7 +66,7 @@ form.stack { display: flex; flex-direction: column; gap: var(--space-2); }
   .layout.open nav { display: none; }
   .layout:not(.open) section.conv { display: none; }
   .back { display: inline-flex; align-self: flex-start; margin-bottom: var(--space-2); }
-  .hub-top .meta#whoami { display: none; }
+  #whoami .who-text { display: none; }
 }
 
 #profile h3 { font-size: var(--type-h3); margin: var(--space-4) 0 var(--space-1); }
