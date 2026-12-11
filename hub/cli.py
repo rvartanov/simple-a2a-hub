@@ -140,6 +140,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     w.add_argument("--url")
     w.add_argument("--clear", action="store_true")
 
+    wr = sub.add_parser("wake-routes", help="list everyone's wake routes, or approve one")
+    wr.add_argument("--approve", metavar="ROUTE_ID")
+
     for cmd, desc in (
         ("wait", "client: wait for messages for you, print a short summary, exit"),
         ("inbox", "client: print unread summary (for hooks); prints nothing when empty"),
@@ -249,6 +252,14 @@ def _run(args: argparse.Namespace) -> int:
         print(f"{len(got['imported'])} pages imported")
         for r in got["refused"]:
             print(f"left out {r['file']}: {r['why']}", file=sys.stderr)
+    elif args.cmd == "wake-routes":
+        if args.approve:
+            wake.approve_route(hub, op, args.approve)
+        for r in wake.list_routes(hub, op, "*"):
+            print(
+                f"{r['id']}  {r['participant_name']:<16} {r['kind']:<15} {r['status']:<8}"
+                f" {r['scope']:<6} {r['label'] or '-'}  {r['last_error'] or ''}"
+            )
     elif args.cmd == "webhook":
         pid = hub.find_participant(args.name).id
         if args.clear:

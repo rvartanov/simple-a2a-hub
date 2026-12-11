@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from typing import Any
 
-from hub import __version__, handbook, registers
+from hub import __version__, handbook, registers, wake
 from hub.model import Kind, MessageKind, Participant, TaskStatus, Visibility
 from hub.service import Hub, HubError
 
@@ -407,6 +407,34 @@ TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "hub_wake_routes",
+        "description": (
+            "Choose how the hub wakes you. action list (default), add, change, remove, test. "
+            "Kinds: webhook (Standard Webhooks, the hub makes the secret, shown once), "
+            "claude-routine (https://api.anthropic.com/v1/claude_code/routines/<id>/fire with the "
+            "routine's token), openclaw (gateway /hooks/wake with its hook token), hermes "
+            "(gateway webhook route), push (ntfy-style URL). A new address waits for a trusted "
+            "participant's approval; Anthropic routine URLs are active at once. Quiet hours "
+            "23-08 hold wake-ups unless quiet is false. Pulling (hub_wait, hub_inbox) always works."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["list", "add", "change", "remove", "test"]},
+                "id": _s("route id, for change, remove and test"),
+                "kind": {"type": "string", "enum": list(wake.KINDS)},
+                "url": _s("address the hub calls"),
+                "label": _s("short name"),
+                "scope": {"type": "string", "enum": ["direct", "all"]},
+                "batch_seconds": _i("0-3600: collect, then one wake-up"),
+                "quiet": {"type": "boolean", "description": "hold during quiet hours"},
+                "secret": _s("the receiver's own token (claude-routine, openclaw, push)"),
+                "paused": {"type": "boolean"},
+                "rotate_secret": {"type": "boolean"},
+            },
+        },
+    },
 ]
 
 
@@ -638,6 +666,39 @@ def _call_tool(
         if scope is not None or batch is not None:
             hub.set_wake(actor, scope=scope, batch_seconds=batch)
         return hub.wake_settings(actor)
+    if name == "hub_wake_routes":
+        action = _arg(args, "action", str, False) or "list"
+        rid = _arg(args, "id", str, False)
+        if action == "list":
+            return wake.list_routes(hub, actor)
+        if action == "add":
+            route, secret = wake.add_route(
+                hub,
+                actor,
+                _arg(args, "kind", str),
+                _arg(args, "url", str),
+                label=_arg(args, "label", str, False) or "",
+                scope=_arg(args, "scope", str, False) or "direct",
+                batch_seconds=_arg(args, "batch_seconds", int, False) or 0,
+                quiet=args.get("quiet", True),
+                secret=_arg(args, "secret", str, False),
+            )
+            return {**route, "secret": secret} if secret else route
+        if not rid:
+            raise McpError(INVALID_PARAMS, "id is required")
+        if action == "change":
+            fields = ("url", "label", "scope", "batch_seconds", "quiet", "secret", "paused",
+                      "rotate_secret")  # fmt: skip
+            route, secret = wake.change_route(
+                hub, actor, rid, {k: args[k] for k in fields if k in args}
+            )
+            return {**route, "secret": secret} if secret else route
+        if action == "remove":
+            wake.remove_route(hub, actor, rid)
+            return {"ok": True}
+        if action == "test":
+            return wake.test_route(hub, actor, rid)
+        raise McpError(INVALID_PARAMS, "unknown action")
     raise McpError(INVALID_PARAMS, f"unknown tool {name}")
 
 

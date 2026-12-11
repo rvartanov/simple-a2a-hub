@@ -136,7 +136,7 @@ def test_webhook_signed_without_text_and_retried(world: World) -> None:
     h.post(world.ops, conv.id, "secret plans for @money-bot")
     assert wake.run_once(h, send) == 1
     assert wake.run_once(h, send) == 0  # backing off after a failure
-    world.clock.advance(seconds=30)
+    world.clock.advance(seconds=61)
     status[0] = 204
     assert wake.run_once(h, send) == 1
     assert wake.run_once(h, send) == 0  # delivered, cursor moved

@@ -54,7 +54,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from hub import export, handbook, mcp, oauth, registers
+from hub import export, handbook, mcp, oauth, registers, wake
 from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
 from hub.service import Forbidden, Hub, HubError, Invalid, NotFound
 
@@ -530,6 +530,61 @@ def _wake_other(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, .
     return _set_wake(hub, actor, a[0], body)
 
 
+# -- wake routes (docs/adr/0003) ---------------------------------------------------
+
+
+def _routes_out(route: dict[str, Any], secret: str | None) -> dict[str, Any]:
+    if secret:
+        route = {**route, "secret": secret, "note": "secret shown once; keep it with the receiver"}
+    return route
+
+
+@route("GET", "/wake/routes")
+def _wr_list(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return wake.list_routes(hub, actor, _q(q, "participant", required=False) or None)
+
+
+@route("POST", "/wake/routes")
+def _wr_add(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    batch = body.get("batch_seconds", 0)
+    quiet = body.get("quiet", True)
+    route, secret = wake.add_route(
+        hub,
+        actor,
+        _str(body, "kind"),
+        _str(body, "url"),
+        pid=_str(body, "participant", required=False),
+        label=_str(body, "label", required=False) or "",
+        scope=_str(body, "scope", required=False) or "direct",
+        batch_seconds=batch,
+        quiet=quiet,
+        secret=_str(body, "secret", required=False),
+    )
+    return _routes_out(route, secret)
+
+
+@route("PUT", "/wake/routes/{}")
+def _wr_change(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    route, secret = wake.change_route(hub, actor, a[0], body)
+    return _routes_out(route, secret)
+
+
+@route("DELETE", "/wake/routes/{}")
+def _wr_remove(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    wake.remove_route(hub, actor, a[0])
+    return {"ok": True}
+
+
+@route("POST", "/wake/routes/{}/approve")
+def _wr_approve(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return wake.approve_route(hub, actor, a[0], _str(body, "url"))
+
+
+@route("POST", "/wake/routes/{}/test")
+def _wr_test(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return wake.test_route(hub, actor, a[0])
+
+
 @route("POST", "/messages/{}/status")
 def _status(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
     hub.set_task_status(actor, a[0], _enum(TaskStatus, body.get("status"), "status"))
@@ -883,7 +938,9 @@ def make_app(
                     if match and m == method:
                         body = _read_body(environ) if method in ("POST", "PUT") else {}
                         if environ.get("hub.delegated") and (
-                            path.endswith("/tokens") or "webhook_url" in body
+                            path.endswith("/tokens")
+                            or "webhook_url" in body
+                            or (path.startswith("/v0/wake/routes") and method != "GET")
                         ):
                             # An app's grant must not outlive itself: no new tokens,
                             # no webhooks that keep reporting after the grant ends.
