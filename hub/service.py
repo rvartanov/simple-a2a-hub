@@ -217,14 +217,22 @@ class Hub:
 
     def authenticate(self, token: str) -> Participant | None:
         row = self.conn.execute(
-            "SELECT p.*, t.expires_at, t.revoked_at FROM token t "
-            "JOIN participant p ON p.id = t.participant WHERE t.hash = ?",
+            "SELECT p.*, t.expires_at, t.revoked_at, t.parent, pt.expires_at AS p_expires,"
+            " pt.revoked_at AS p_revoked FROM token t "
+            "JOIN participant p ON p.id = t.participant "
+            "LEFT JOIN token pt ON pt.id = t.parent WHERE t.hash = ?",
             (token_hash(token),),
         ).fetchone()
         if row is None or row["revoked_at"] is not None or not row["active"]:
             return None
-        if row["expires_at"] is not None and row["expires_at"] <= _now(self.clock):
+        now = _now(self.clock)
+        if row["expires_at"] is not None and row["expires_at"] <= now:
             return None
+        if row["parent"] is not None and (
+            row["p_revoked"] is not None
+            or (row["p_expires"] is not None and row["p_expires"] <= now)
+        ):
+            return None  # the approval behind this token has ended
         return _participant(row)
 
     def me(self, actor: Participant) -> dict[str, Any]:

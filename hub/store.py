@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -142,6 +142,41 @@ CREATE TABLE inbox_seen (
     participant TEXT PRIMARY KEY REFERENCES participant(id),
     seq         INTEGER NOT NULL
 );
+""",
+    4: """
+-- OAuth: a token may hang on the token that approved it (revoke one, end both).
+ALTER TABLE token ADD COLUMN parent TEXT REFERENCES token(id);
+
+CREATE TABLE oauth_client (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    redirect_uris TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE oauth_code (
+    hash         TEXT PRIMARY KEY,
+    client       TEXT NOT NULL REFERENCES oauth_client(id),
+    participant  TEXT NOT NULL REFERENCES participant(id),
+    parent       TEXT NOT NULL REFERENCES token(id),
+    redirect_uri TEXT NOT NULL,
+    challenge    TEXT NOT NULL,
+    expires_at   TEXT NOT NULL,
+    used_at      TEXT
+);
+
+CREATE TABLE oauth_refresh (
+    hash        TEXT PRIMARY KEY,
+    client      TEXT NOT NULL REFERENCES oauth_client(id),
+    participant TEXT NOT NULL REFERENCES participant(id),
+    parent      TEXT NOT NULL REFERENCES token(id),
+    family      TEXT NOT NULL,
+    access      TEXT NOT NULL REFERENCES token(id),
+    expires_at  TEXT NOT NULL,
+    used_at     TEXT
+);
+CREATE INDEX oauth_refresh_family ON oauth_refresh(family);
+CREATE INDEX token_parent ON token(parent);
 """,
 }
 

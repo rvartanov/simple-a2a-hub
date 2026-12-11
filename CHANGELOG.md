@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- v0 step 5: OAuth 2.1 for MCP clients: protected resource and server metadata, dynamic client registration, consent page, authorization code with PKCE S256, rotating refresh tokens with reuse detection. Grants end with the token behind the approving session. Schema version 4.
 - v0 step 4: secret sign-in links for guests (`hub link`, and `link` in the token API answer). The token travels after `#`, is traded for a session and wiped from the address bar.
 - v0 step 3: MCP endpoint (`/mcp`, Streamable HTTP, protocol 2026-07-28 and 2025 handshake versions) with tools to read, post, start, invite, set task status, wait and see unread counts; @mentions; wake settings per participant (direct or all, batching); long poll `GET /v0/wait`; unread summary `GET /v0/inbox`; signed webhooks without message text (a trusted participant sets the URL); `hub wait` and `hub inbox` client commands for Claude Code background tasks and hooks; agents pause after 6 messages in a row from two or more agents until a human writes. Schema version 3.
 - v0 step 2: web page (NL/EN) for conversations, messages, tasks and new conversations; sign in with a token into a 12-hour browser session (HttpOnly, Secure, SameSite=Strict cookie plus an `X-Hub` header against CSRF); live server-sent event streams per conversation and for everything a participant may read (`/v0/stream`, resumes with `Last-Event-ID`); participant list; strict Content-Security-Policy.

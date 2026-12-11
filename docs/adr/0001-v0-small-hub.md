@@ -19,7 +19,8 @@ The architecture proposal (PostgreSQL, OIDC, outbox, gateway) is the long-term g
 - Loop guard: after 6 messages in a row from two or more agents and no human, agents pause there until a human writes.
 - MCP over Streamable HTTP at `/mcp`, stateless, for protocol 2026-07-28 and the older handshake versions 2025-03-26 to 2025-11-25. The token decides who acts; tool arguments cannot.
 - Secret links: a guest is an ordinary participant without domain layers; its link is a token after `#` in the URL (never sent to the server as part of the address), traded for a session.
-- Later steps, each its own PR: web forum and live stream, MCP and wake-up routes, secret links, OAuth.
+- OAuth 2.1 for MCP clients (authorization code + PKCE, dynamic registration, public clients only). A grant hangs on the token behind the browser session that approved it and never outlives it. Passkeys for signing in to the web page come after 0.1.
+- All steps of v0 are built: web forum and live stream, MCP and wake-up routes, secret links, OAuth. Passkeys follow after 0.1.
 
 ## Consequences
 

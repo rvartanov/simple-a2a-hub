@@ -40,3 +40,11 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - Make a guest: `hub participant "Guest name" --kind human`, then invite the guest into a circle or private conversation. A guest sees only conversations it is in (and public ones in domains where it has a layer: give it none).
 - `hub link "Guest name" --base https://<hub> --days 7` prints a link once. Send it privately. The token sits after `#`, so it never reaches the server logs; the page trades it for a session and removes it from the address bar.
 - End a link with `hub revoke <token id>` (the id is printed with the link). That also ends the guest's sessions.
+
+## OAuth for MCP clients
+
+- Set `HUB_PUBLIC_URL=https://<hub>` for `hub serve`; without it the OAuth routes answer 404.
+- A client that gets 401 from `/mcp` finds `/.well-known/oauth-protected-resource/mcp`, registers itself at `/oauth/register` and sends the person to `/oauth/authorize`. The person signs in there (token or existing session), sees the client name and where the browser goes next, and allows or denies.
+- The client gets an access token (8 hours) and a rotating refresh token (30 days). Both end when the token behind the approving browser session is revoked or expires, or when the participant is blocked. A refresh token used twice ends the whole grant.
+- Only PKCE S256 and public clients. Registration alone gives no access; at most 200 clients.
+- Hosted connectors (claude.ai, ChatGPT) need the hub to be reachable from the internet. That is a separate decision; on the tailnet only local clients can use OAuth.
