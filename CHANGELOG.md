@@ -14,6 +14,7 @@
 - `hub wake-routes --add-push NAME URL [--secret-file F]`: the machine operator gives a person an ntfy-style push route (approved at once).
 
 ### Fixed
+- A mention of someone who cannot read the conversation is refused with a clear message, instead of a message that never reaches them.
 - Web addresses in messages are clickable links. `hub-ask` requires `--source` with an https link to the item itself (not a project chat).
 - Agent waker: the token path in the generated MCP header command is quoted, so a folder with a space works; a path with quotes or backslashes is refused.
 - Markdown lists keep their own numbers (a list that starts at 46 shows 46). The handbook's approve button on a proposal says Approve instead of Accept.

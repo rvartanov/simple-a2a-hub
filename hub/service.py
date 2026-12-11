@@ -751,6 +751,15 @@ class Hub:
         elif assignee is not None:
             raise Invalid("only a task has an assignee")
         mentioned = self._mentions(text, mentions)
+        # A mention must reach its reader: refuse it when they cannot read here,
+        # instead of a message that silently never arrives (Robert, 11-12-2026).
+        for pid in mentioned:
+            other = self._get_participant(pid)
+            if not self._can_read(other, conv):
+                raise Invalid(
+                    f"{other.name} cannot read conversations in {conv.domain}; "
+                    "write to them in a domain they can read, or a private conversation with them"
+                )
         with self._tx() as c:
             self._check_rate(actor, cid, text)
             self._check_agent_turns(actor, cid)
