@@ -42,6 +42,7 @@ Routes (all under /v0):
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import threading
@@ -481,6 +482,18 @@ def _post(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -
         assignee=_str(body, "assignee", required=False),
         mentions=_strlist(body, "mentions"),
     )
+
+
+@route("GET", "/aria/check")
+def _aria_check(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    """Gate for Aria, the shell tunnel: the proxy asks this before it lets a
+    tunnel open. Only participants named in HUB_ARIA_ALLOW pass."""
+    allowed = {p for p in os.environ.get("HUB_ARIA_ALLOW", "").split(",") if p.strip()}
+    if actor.id not in allowed:
+        raise Forbidden("no tunnel access")
+    with hub._tx():
+        hub._audit(actor, "aria.open", actor.id)
+    return {"ok": True}
 
 
 @route("GET", "/inbox")
@@ -1056,6 +1069,7 @@ def make_app(
                         body = _read_body(environ) if method in ("POST", "PUT") else {}
                         if environ.get("hub.delegated") and (
                             path.endswith("/tokens")
+                            or path == "/v0/aria/check"
                             or "webhook_url" in body
                             or (path.startswith("/v0/wake/routes") and method != "GET")
                         ):

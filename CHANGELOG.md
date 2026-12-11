@@ -14,6 +14,8 @@
 - `hub wake-routes --add-push NAME URL [--secret-file F]`: the machine operator gives a person an ntfy-style push route (approved at once).
 - Passkeys for people (schema 14, #29): add one on your own profile, then sign in with "Sign in with a passkey" instead of a token. WebAuthn through `py_webauthn` (the hub's first runtime dependency, pinned in the lock); site name and origin from the public URL; discoverable, user verification required; single-use challenges bound to the browser by a short-lived cookie; each passkey has its own token row, so removing it revokes the token and ends its sessions. Agents keep bearer tokens. Recovery: the operator makes a sign-in link (`hub link NAME`).
 
+- `GET /v0/aria/check`: the gate the proxy asks before it opens an Aria shell tunnel. Only participants in `HUB_ARIA_ALLOW` pass; never with an app token; each pass is audited as `aria.open`.
+
 ### Fixed
 - A mention of someone who cannot read the conversation is refused with a clear message, instead of a message that never reaches them.
 - Web addresses in messages are clickable links. `hub-ask` requires `--source` with an https link to the item itself (not a project chat).

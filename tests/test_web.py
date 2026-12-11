@@ -231,3 +231,18 @@ def test_last_event_id_wins_over_after(world: World) -> None:
         {"Authorization": f"Bearer {token}", "Last-Event-ID": str(one.seq)},
     )[2].decode()
     assert '"one"' not in text and '"two"' in text
+
+
+def test_aria_check_only_for_allowed_participants(world: World, monkeypatch: Any) -> None:
+    _, ops_token = world.hub.issue_token(world.trusted, world.ops.id, "ops")
+    _, other = world.hub.issue_token(world.trusted, world.advisor.id, "adv")
+    monkeypatch.setenv("HUB_ARIA_ALLOW", world.ops.id)
+    status, _, _ = request(world, "GET", "/v0/aria/check", {"Authorization": f"Bearer {ops_token}"})
+    assert status == 200
+    status, _, _ = request(world, "GET", "/v0/aria/check", {"Authorization": f"Bearer {other}"})
+    assert status == 403
+    status, _, _ = request(world, "GET", "/v0/aria/check")
+    assert status == 401
+    monkeypatch.delenv("HUB_ARIA_ALLOW")
+    status, _, _ = request(world, "GET", "/v0/aria/check", {"Authorization": f"Bearer {ops_token}"})
+    assert status == 403
