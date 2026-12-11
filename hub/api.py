@@ -25,9 +25,12 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Callable, Iterable
+import time
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict
 from enum import Enum
+from http.cookies import SimpleCookie
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -96,6 +99,11 @@ def route(method: str, pattern: str) -> Callable[[Handler], Handler]:
 @route("GET", "/me")
 def _me(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
     return hub.me(actor)
+
+
+@route("GET", "/participants")
+def _participants(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return hub.list_participants(actor)
 
 
 @route("GET", "/domains")
@@ -211,7 +219,12 @@ def _status(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...])
     return {"ok": True}
 
 
-def _reply(start: StartResponse, status: int, payload: Any) -> Iterable[bytes]:
+def _reply(
+    start: StartResponse,
+    status: int,
+    payload: Any,
+    extra: list[tuple[str, str]] | None = None,
+) -> Iterable[bytes]:
     reasons = {
         200: "OK",
         400: "Bad Request",
@@ -231,39 +244,177 @@ def _reply(start: StartResponse, status: int, payload: Any) -> Iterable[bytes]:
             ("Content-Type", "application/json; charset=utf-8"),
             ("Content-Length", str(len(data))),
             ("Cache-Control", "no-store"),
-            ("X-Content-Type-Options", "nosniff"),
+            *_SECURITY_HEADERS,
+            *(extra or []),
         ],
     )
     return [data]
 
 
-def make_app(hub_factory: Callable[[], Hub]) -> Callable[[Environ, StartResponse], Iterable[bytes]]:
+WEB_DIR = Path(__file__).parent / "web"
+_STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/static/app.css": ("app.css", "text/css; charset=utf-8"),
+}
+_SECURITY_HEADERS = [
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+    (
+        "Content-Security-Policy",
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+        "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    ),
+]
+COOKIE = "hub_session"
+
+
+def _cookie(environ: Environ) -> str | None:
+    jar = SimpleCookie()
+    try:
+        jar.load(environ.get("HTTP_COOKIE", ""))
+    except Exception:
+        return None
+    morsel = jar.get(COOKIE)
+    return morsel.value if morsel else None
+
+
+def _actor(hub: Hub, environ: Environ, method: str) -> Participant:
+    auth = environ.get("HTTP_AUTHORIZATION", "")
+    if auth.startswith("Bearer "):
+        actor = hub.authenticate(auth[len("Bearer ") :].strip())
+        if actor is None:
+            raise Unauthorized("unknown, expired or revoked token")
+        return actor
+    sid = _cookie(environ)
+    if sid:
+        # A browser cannot send a custom header cross-site without CORS, which
+        # we never allow: that is the CSRF guard next to SameSite=Strict.
+        if method != "GET" and environ.get("HTTP_X_HUB") != "1":
+            raise Forbidden("missing X-Hub header")
+        actor = hub.session_actor(sid)
+        if actor is not None:
+            return actor
+    raise Unauthorized("sign in or send a bearer token")
+
+
+def _stream(
+    hub_factory: Callable[[], Hub],
+    actor: Participant,
+    cid: str | None,
+    after: int,
+    poll: float,
+    max_seconds: float,
+) -> Iterator[bytes]:
+    """Server-sent events: one ``message`` event per new message, id = seq."""
+    hub = hub_factory()
+    try:
+        yield b"retry: 3000\n\n"
+        started = last_beat = time.monotonic()
+        while time.monotonic() - started < max_seconds:
+            current = hub.authenticate_again(actor)
+            if current is None:
+                yield b"event: end\ndata: {}\n\n"
+                return
+            if cid is None:
+                messages, cursor = hub.messages_since(current, after)
+            else:
+                messages = hub.read(current, cid, after=after, limit=200)
+                cursor = messages[-1].seq if messages else after
+            for m in messages:
+                data = json.dumps(_jsonable(m), ensure_ascii=False)
+                yield f"id: {m.seq}\nevent: message\ndata: {data}\n\n".encode()
+            after = cursor
+            if time.monotonic() - last_beat >= 15:
+                last_beat = time.monotonic()
+                yield b": keep-alive\n\n"
+            if not messages:
+                time.sleep(poll)
+    except HubError:
+        yield b"event: end\ndata: {}\n\n"
+    finally:
+        hub.conn.close()
+
+
+def make_app(
+    hub_factory: Callable[[], Hub],
+    poll: float = 1.0,
+    stream_seconds: float = 900.0,
+) -> Callable[[Environ, StartResponse], Iterable[bytes]]:
     """Build the WSGI app. ``hub_factory`` gives a Hub per request (own connection)."""
 
     def app(environ: Environ, start: StartResponse) -> Iterable[bytes]:
         method = environ.get("REQUEST_METHOD", "GET")
         path = environ.get("PATH_INFO", "")
+        if method == "GET" and path in _STATIC:
+            name, ctype = _STATIC[path]
+            data = (WEB_DIR / name).read_bytes()
+            start(
+                "200 OK",
+                [
+                    ("Content-Type", ctype),
+                    ("Content-Length", str(len(data))),
+                    ("Cache-Control", "no-cache"),
+                    *_SECURITY_HEADERS,
+                ],
+            )
+            return [data]
         if path == "/v0/health" and method == "GET":
             return _reply(start, 200, {"ok": True})
         try:
-            auth = environ.get("HTTP_AUTHORIZATION", "")
-            if not auth.startswith("Bearer "):
-                raise Unauthorized("missing bearer token")
             hub = hub_factory()
             try:
-                actor = hub.authenticate(auth[len("Bearer ") :].strip())
-                if actor is None:
-                    raise Unauthorized("unknown, expired or revoked token")
+                if path == "/v0/session" and method == "POST":
+                    if environ.get("HTTP_X_HUB") != "1":
+                        raise Forbidden("missing X-Hub header")
+                    body = _read_body(environ)
+                    sid, actor = hub.start_session(_str(body, "token"))
+                    cookie = (
+                        f"{COOKIE}={sid}; Path=/; HttpOnly; Secure; SameSite=Strict; "
+                        f"Max-Age={hub.SESSION_HOURS * 3600}"
+                    )
+                    return _reply(start, 200, hub.me(actor), [("Set-Cookie", cookie)])
+                if path == "/v0/session" and method == "DELETE":
+                    old_sid = _cookie(environ)
+                    if old_sid:
+                        if environ.get("HTTP_X_HUB") != "1":
+                            raise Forbidden("missing X-Hub header")
+                        hub.end_session(old_sid)
+                    expired = f"{COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"
+                    return _reply(start, 200, {"ok": True}, [("Set-Cookie", expired)])
+                actor = _actor(hub, environ, method)
+                query = parse_qs(environ.get("QUERY_STRING", ""))
+                stream = _STREAM.match(path)
+                if stream and method == "GET":
+                    cid = stream.group(1)
+                    if cid is not None:
+                        hub.read(actor, cid, limit=1)  # refuse early if not readable
+                    last = environ.get("HTTP_LAST_EVENT_ID", "")
+                    after = (
+                        int(last)
+                        if last.isascii() and last.isdigit() and len(last) < 16
+                        else (_int(query, "after", 0))
+                    )
+                    start(
+                        "200 OK",
+                        [
+                            ("Content-Type", "text/event-stream; charset=utf-8"),
+                            ("Cache-Control", "no-store"),
+                            ("X-Accel-Buffering", "no"),
+                            *_SECURITY_HEADERS,
+                        ],
+                    )
+                    return _stream(hub_factory, actor, cid, after, poll, stream_seconds)
                 for m, pattern, handler in _ROUTES:
                     match = pattern.match(path)
                     if match and m == method:
                         body = _read_body(environ) if method in ("POST", "PUT") else {}
-                        query = parse_qs(environ.get("QUERY_STRING", ""))
                         return _reply(start, 200, handler(hub, actor, body, query, match.groups()))
-                if any(p.match(path) for _, p, _ in _ROUTES):
+                if any(p.match(path) for _, p, _ in _ROUTES) or stream:
                     return _reply(start, 405, {"error": "method_not_allowed"})
                 raise NotFound("no such route")
             finally:
+                # A stream opens its own connection; this one is always done.
                 hub.conn.close()
         except HubError as e:
             return _reply(start, e.status, {"error": e.code, "message": e.message})
@@ -274,6 +425,9 @@ def make_app(hub_factory: Callable[[], Hub]) -> Callable[[Environ, StartResponse
             return _reply(start, 500, {"error": "internal"})
 
     return app
+
+
+_STREAM = re.compile(r"^/v0(?:/conversations/" + _ID + r")?/stream$")
 
 
 class _TooLarge(Invalid):

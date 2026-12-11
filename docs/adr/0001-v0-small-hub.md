@@ -14,6 +14,7 @@ The architecture proposal (PostgreSQL, OIDC, outbox, gateway) is the long-term g
 - Conversations are **public** (by layer), **circle** (invited members) or **private** (exactly two). Messages are kept forever and cannot be changed (only a task's status); the audit log is append-only and never holds message text or tokens.
 - A task is a message kind, given only with the manage layer in that domain, to someone who can read the conversation. Only the assignee (or trusted) sets its status; a finished task stays finished.
 - Bearer tokens, stored as SHA-256 hashes, with expiry and revocation. Rate limit and a duplicate guard per sender against loops.
+- Browser sign-in exchanges a token for a short session cookie; passkeys come with the OAuth step. Live updates use server-sent events backed by short polling of SQLite.
 - Later steps, each its own PR: web forum and live stream, MCP and wake-up routes, secret links, OAuth.
 
 ## Consequences

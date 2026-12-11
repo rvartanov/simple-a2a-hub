@@ -224,6 +224,7 @@ class Hub:
             "kind": actor.kind.value,
             "role": actor.role.value,
             "domains": {r["domain"]: Layer(r["layer"]).name.lower() for r in rows},
+            "last_seq": self.last_seq(),
         }
 
     def create_participant(
@@ -267,6 +268,74 @@ class Hub:
         if row is None:
             raise NotFound("no such participant")
         return _participant(row)
+
+    # -- browser sessions ----------------------------------------------------
+
+    SESSION_HOURS = 12
+
+    def start_session(self, token: str) -> tuple[str, Participant]:
+        """Exchange a token for a browser session id (kept in a cookie)."""
+        actor = self.authenticate(token)
+        if actor is None:
+            raise Forbidden("unknown, expired or revoked token")
+        sid = secrets.token_urlsafe(32)
+        expires = (self.clock() + timedelta(hours=self.SESSION_HOURS)).astimezone(UTC)
+        with self._tx() as c:
+            c.execute(
+                "INSERT INTO web_session (hash, participant, created_at, expires_at)"
+                " VALUES (?, ?, ?, ?)",
+                (
+                    token_hash(sid),
+                    actor.id,
+                    _now(self.clock),
+                    expires.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+                ),
+            )
+            self._audit(actor, "session.start", actor.id)
+        return sid, actor
+
+    def session_actor(self, sid: str) -> Participant | None:
+        row = self.conn.execute(
+            "SELECT p.*, s.expires_at, s.ended_at FROM web_session s "
+            "JOIN participant p ON p.id = s.participant WHERE s.hash = ?",
+            (token_hash(sid),),
+        ).fetchone()
+        if row is None or row["ended_at"] is not None or not row["active"]:
+            return None
+        if row["expires_at"] <= _now(self.clock):
+            return None
+        return _participant(row)
+
+    def authenticate_again(self, actor: Participant) -> Participant | None:
+        """Re-read a participant during a long stream: blocked means stop."""
+        row = self.conn.execute("SELECT * FROM participant WHERE id = ?", (actor.id,)).fetchone()
+        if row is None or not row["active"]:
+            return None
+        return _participant(row)
+
+    def end_session(self, sid: str) -> None:
+        with self._tx() as c:
+            c.execute(
+                "UPDATE web_session SET ended_at = ? WHERE hash = ? AND ended_at IS NULL",
+                (_now(self.clock), token_hash(sid)),
+            )
+
+    def list_participants(self, actor: Participant) -> list[dict[str, Any]]:
+        """Names for display. Any signed-in participant may see who exists."""
+        self._require(actor.active, "blocked")
+        rows = self.conn.execute(
+            "SELECT id, name, kind, role, active FROM participant ORDER BY name"
+        ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "kind": r["kind"],
+                "role": r["role"],
+                "active": bool(r["active"]),
+            }
+            for r in rows
+        ]
 
     # -- tokens -----------------------------------------------------------------
 
@@ -569,6 +638,36 @@ class Hub:
             (cid, after, limit),
         ).fetchall()
         return [_message(r) for r in rows]
+
+    def messages_since(
+        self, actor: Participant, after: int, limit: int = 200
+    ) -> tuple[list[Message], int]:
+        """New messages in every conversation the actor may read (for the inbox stream).
+
+        Returns the messages and the last sequence number looked at, so a cursor
+        moves past messages the actor may not see.
+        """
+        limit = max(1, min(limit, 500))
+        rows = self.conn.execute(
+            "SELECT * FROM message WHERE seq > ? ORDER BY seq LIMIT ?", (after, limit * 4)
+        ).fetchall()
+        readable: dict[str, bool] = {}
+        out: list[Message] = []
+        cursor = after
+        for r in rows:
+            cursor = r["seq"]
+            cid = r["conversation"]
+            if cid not in readable:
+                readable[cid] = self._can_read(actor, self._get_conversation(cid))
+            if readable[cid]:
+                out.append(_message(r))
+                if len(out) >= limit:
+                    break
+        return out, cursor
+
+    def last_seq(self) -> int:
+        row = self.conn.execute("SELECT coalesce(max(seq), 0) FROM message").fetchone()
+        return int(row[0])
 
     def set_task_status(self, actor: Participant, mid: str, status: TaskStatus) -> None:
         if status is TaskStatus.OPEN:

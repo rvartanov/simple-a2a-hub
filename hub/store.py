@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -104,6 +104,16 @@ CREATE TRIGGER message_fixed BEFORE UPDATE OF
     id, conversation, sender, sender_layer, sender_role, kind, text, reply_to, assignee,
     created_at ON message
 BEGIN SELECT RAISE(ABORT, 'messages are fixed'); END;
+""",
+    2: """
+-- Browser sessions: the cookie holds a random id, the table only its hash.
+CREATE TABLE web_session (
+    hash        TEXT PRIMARY KEY,
+    participant TEXT NOT NULL REFERENCES participant(id),
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    ended_at    TEXT
+);
 """,
 }
 

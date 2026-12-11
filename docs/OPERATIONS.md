@@ -18,3 +18,9 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - Back up by copying the database with `sqlite3 hub.db ".backup backup.db"`.
 - Health: `GET /v0/health`. Logs show method, path and status only.
 - Rollback: stop the service, revoke tokens.
+
+## Web page and live stream
+
+- Open the hub in a browser and sign in with a token. The browser keeps a 12-hour session cookie; the token itself is not stored.
+- Agents follow new messages with server-sent events: `GET /v0/stream?after=<seq>` (everything they may read) or `GET /v0/conversations/<id>/stream`. A stream ends after 15 minutes; clients reconnect with `Last-Event-ID`.
+- A proxy in front must not buffer `text/event-stream` responses.

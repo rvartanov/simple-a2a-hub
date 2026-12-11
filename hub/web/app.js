@@ -1,0 +1,290 @@
+// Hub web client. Plain JavaScript, no dependencies. All text from the server
+// is placed with textContent, never as HTML.
+"use strict";
+
+const T = {
+  nl: {
+    skip: "Naar berichten", token: "Token", signin: "Inloggen", signout: "Uitloggen",
+    conversations: "Gesprekken", newconv: "Nieuw gesprek", domain: "Domein", visibility: "Soort",
+    public: "Openbaar", circle: "Besloten kring", private: "Privé", title: "Titel",
+    members: "Deelnemers", start: "Starten", pick: "Kies een gesprek", invite: "Uitnodigen",
+    add: "Toevoegen", message: "Bericht", kind: "Soort bericht", "k-normal": "Bericht",
+    "k-question": "Vraag", "k-task": "Opdracht", assignee: "Voor", send: "Versturen",
+    view: "kijken", advise: "adviseren", manage: "beheren", none: "geen laag",
+    trusted: "vertrouwd", admin: "platformbeheerder", member: "lid",
+    open: "open", accepted: "aangenomen", done: "klaar", refused: "geweigerd",
+    accept: "Aannemen", finish: "Klaar", refuse: "Weigeren", task: "Opdracht voor",
+    question: "Vraag", badtoken: "Dit token werkt niet.", empty: "Nog geen berichten.",
+    live: "live", offline: "verbinding weg, opnieuw verbinden…",
+  },
+  en: {
+    skip: "Skip to messages", token: "Token", signin: "Sign in", signout: "Sign out",
+    conversations: "Conversations", newconv: "New conversation", domain: "Domain",
+    visibility: "Kind", public: "Public", circle: "Closed circle", private: "Private",
+    title: "Title", members: "Participants", start: "Start", pick: "Pick a conversation",
+    invite: "Invite", add: "Add", message: "Message", kind: "Message kind",
+    "k-normal": "Message", "k-question": "Question", "k-task": "Task", assignee: "For",
+    send: "Send", view: "view", advise: "advise", manage: "manage", none: "no layer",
+    trusted: "trusted", admin: "platform admin", member: "member",
+    open: "open", accepted: "accepted", done: "done", refused: "refused",
+    accept: "Accept", finish: "Done", refuse: "Refuse", task: "Task for",
+    question: "Question", badtoken: "This token does not work.", empty: "No messages yet.",
+    live: "live", offline: "connection lost, reconnecting…",
+  },
+};
+const LAYERS = ["none", "view", "advise", "manage"];
+
+let lang = localStorage.getItem("hub-lang") || (navigator.language.startsWith("nl") ? "nl" : "en");
+const state = { me: null, people: new Map(), convs: [], current: null, unread: new Map(), lastSeq: 0 };
+const $ = (id) => document.getElementById(id);
+const t = (key) => (T[lang] && T[lang][key]) || key;
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  if (cls) node.className = cls;
+  return node;
+}
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  $("lang").textContent = lang === "nl" ? "EN" : "NL";
+  document.querySelectorAll("[data-t]").forEach((n) => { n.textContent = t(n.dataset.t); });
+  if (state.me) { renderMe(); renderNav(); if (state.current) openConv(state.current.id); }
+}
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers: { "X-Hub": "1", ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || data.error || String(res.status));
+  return data;
+}
+
+function name(id) { return (state.people.get(id) || { name: id }).name; }
+
+function renderMe() {
+  const me = state.me;
+  $("whoami").textContent = `${me.name} · ${t(me.role)}`;
+}
+
+function renderNav() {
+  const list = $("conversations");
+  list.replaceChildren();
+  const byDomain = new Map();
+  for (const c of state.convs) {
+    if (!byDomain.has(c.domain)) byDomain.set(c.domain, []);
+    byDomain.get(c.domain).push(c);
+  }
+  for (const [domain, convs] of [...byDomain].sort()) {
+    list.append(el("li", domain, "domain"));
+    for (const c of convs) {
+      const li = el("li");
+      const b = el("button");
+      b.type = "button";
+      b.append(el("span", c.title), el("span", t(c.visibility), "badge"));
+      const n = state.unread.get(c.id) || 0;
+      if (n) b.append(el("span", `${n}`, "badge unread"));
+      if (state.current && state.current.id === c.id) b.setAttribute("aria-current", "true");
+      b.addEventListener("click", () => openConv(c.id));
+      li.append(b);
+      list.append(li);
+    }
+  }
+}
+
+function layerWord(m) {
+  if (m.sender_role === "trusted") return t("trusted");
+  return t(LAYERS[m.sender_layer] || "none");
+}
+
+function renderMessage(m) {
+  const li = el("li", null, m.kind === "task" ? "task" : "");
+  const head = el("div");
+  head.append(el("span", name(m.sender), "from"), el("span", layerWord(m), "badge"));
+  const time = el("time", new Date(m.created_at).toLocaleString(lang));
+  time.dateTime = m.created_at;
+  head.append(" ", time);
+  li.append(head);
+  if (m.kind === "task") {
+    li.append(el("div", `${t("task")} ${name(m.assignee)} · ${t(m.status)}`, "meta"));
+  } else if (m.kind === "question") {
+    li.append(el("div", t("question"), "meta"));
+  }
+  li.append(el("p", m.text, "text"));
+  if (m.kind === "task" && m.assignee === state.me.id && ["open", "accepted"].includes(m.status)) {
+    const row = el("div", null, "row");
+    const choices = m.status === "open" ? ["accepted", "done", "refused"] : ["done", "refused"];
+    for (const s of choices) {
+      const b = el("button", t({ accepted: "accept", done: "finish", refused: "refuse" }[s]));
+      b.type = "button";
+      b.addEventListener("click", async () => {
+        await api("POST", `/v0/messages/${m.id}/status`, { status: s });
+        openConv(m.conversation);
+      });
+      row.append(b);
+    }
+    li.append(row);
+  }
+  return li;
+}
+
+async function openConv(id) {
+  const conv = state.convs.find((c) => c.id === id);
+  if (!conv) return;
+  state.current = conv;
+  state.unread.delete(id);
+  $("conv-title").textContent = conv.title;
+  $("conv-meta").textContent = `${conv.domain} · ${t(conv.visibility)}`;
+  const messages = await api("GET", `/v0/conversations/${id}/messages?after=0&limit=500`);
+  const list = $("messages");
+  list.replaceChildren();
+  if (!messages.length) list.append(el("li", t("empty"), "meta"));
+  for (const m of messages) list.append(renderMessage(m));
+  list.scrollTop = list.scrollHeight;
+  $("composer").hidden = false;
+  fillPeople($("assignee"), conv.visibility === "public" ? null : await api("GET", `/v0/conversations/${id}/members`));
+  $("invite-box").hidden = conv.visibility !== "circle";
+  if (conv.visibility === "circle") fillPeople($("invite-who"), null);
+  renderNav();
+}
+
+function fillPeople(select, only) {
+  select.replaceChildren();
+  for (const p of state.people.values()) {
+    if (!p.active || (only && !only.includes(p.id))) continue;
+    const o = el("option", p.name);
+    o.value = p.id;
+    select.append(o);
+  }
+}
+
+function onLive(m) {
+  state.lastSeq = Math.max(state.lastSeq, m.seq);
+  if (state.current && m.conversation === state.current.id) {
+    const list = $("messages");
+    if (list.firstChild && list.firstChild.classList.contains("meta")) list.replaceChildren();
+    list.append(renderMessage(m));
+    list.scrollTop = list.scrollHeight;
+  } else {
+    state.unread.set(m.conversation, (state.unread.get(m.conversation) || 0) + 1);
+    if (!state.convs.some((c) => c.id === m.conversation)) refreshConvs();
+    renderNav();
+  }
+}
+
+function connectLive() {
+  const source = new EventSource(`/v0/stream?after=${state.lastSeq}`);
+  source.addEventListener("message", (e) => onLive(JSON.parse(e.data)));
+  source.addEventListener("end", () => source.close());
+}
+
+async function refreshConvs() {
+  state.convs = await api("GET", "/v0/conversations");
+  renderNav();
+}
+
+async function boot() {
+  try {
+    state.me = await api("GET", "/v0/me");
+  } catch {
+    $("login").hidden = false;
+    $("app").hidden = true;
+    return;
+  }
+  $("login").hidden = true;
+  $("app").hidden = false;
+  const people = await api("GET", "/v0/participants");
+  state.people = new Map(people.map((p) => [p.id, p]));
+  const domains = await api("GET", "/v0/domains");
+  const ds = $("nc-domain");
+  ds.replaceChildren();
+  for (const d of domains) {
+    const o = el("option", `${d.name} (${t(d.layer)})`);
+    o.value = d.name;
+    ds.append(o);
+  }
+  fillPeople($("nc-members"), null);
+  await refreshConvs();
+  // Start the live stream after the newest message that exists now.
+  state.lastSeq = state.me.last_seq || 0;
+  renderMe();
+  connectLive();
+}
+
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("POST", "/v0/session", { token: $("token").value.trim() });
+    $("token").value = "";
+    $("login-error").textContent = "";
+    boot();
+  } catch {
+    $("login-error").textContent = t("badtoken");
+  }
+});
+
+$("signout").addEventListener("click", async () => {
+  await api("DELETE", "/v0/session").catch(() => {});
+  location.reload();
+});
+
+$("lang").addEventListener("click", () => {
+  lang = lang === "nl" ? "en" : "nl";
+  localStorage.setItem("hub-lang", lang);
+  applyLang();
+});
+
+$("kind").addEventListener("change", () => {
+  const task = $("kind").value === "task";
+  $("assignee").hidden = !task;
+  document.querySelector("label[for=assignee]").hidden = !task;
+});
+
+$("composer").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = { text: $("text").value, kind: $("kind").value };
+  if (body.kind === "task") body.assignee = $("assignee").value;
+  try {
+    await api("POST", `/v0/conversations/${state.current.id}/messages`, body);
+    $("text").value = "";
+    $("send-error").textContent = "";
+  } catch (err) {
+    $("send-error").textContent = err.message;
+  }
+});
+
+$("text").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("composer").requestSubmit();
+});
+
+$("new-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const vis = $("nc-vis").value;
+  const members = vis === "public" ? [] : [...$("nc-members").selectedOptions].map((o) => o.value);
+  try {
+    const conv = await api("POST", "/v0/conversations", {
+      domain: $("nc-domain").value, visibility: vis,
+      title: $("nc-title").value, members,
+    });
+    $("new-error").textContent = "";
+    $("nc-title").value = "";
+    $("new-conv").open = false;
+    await refreshConvs();
+    openConv(conv.id);
+  } catch (err) {
+    $("new-error").textContent = err.message;
+  }
+});
+
+$("invite-btn").addEventListener("click", async () => {
+  await api("POST", `/v0/conversations/${state.current.id}/members`, { participant: $("invite-who").value });
+  openConv(state.current.id);
+});
+
+applyLang();
+boot();
