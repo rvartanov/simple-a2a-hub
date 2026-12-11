@@ -662,12 +662,26 @@ _STATIC = {
     "/static/oauth.js": ("oauth.js", "text/javascript; charset=utf-8"),
     "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/static/app.css": ("app.css", "text/css; charset=utf-8"),
-    "/static/logo.svg": ("logo.svg", "image/svg+xml"),
+    "/favicon.ico": ("icons/favicon.ico", "image/x-icon"),
     "/static/md.js": ("md.js", "text/javascript; charset=utf-8"),
     "/static/handbook.js": ("handbook.js", "text/javascript; charset=utf-8"),
     "/static/registers.js": ("registers.js", "text/javascript; charset=utf-8"),
     "/static/overview.js": ("overview.js", "text/javascript; charset=utf-8"),
     "/static/icons/bell.svg": ("icons/bell.svg", "image/svg+xml"),
+    # The hub's own artwork (interface rule 46), made with the design system's app_icons.py.
+    "/static/icons/favicon.ico": ("icons/favicon.ico", "image/x-icon"),
+    "/static/icons/favicon-16.png": ("icons/favicon-16.png", "image/png"),
+    "/static/icons/favicon-32.png": ("icons/favicon-32.png", "image/png"),
+    "/static/icons/apple-touch-icon.png": ("icons/apple-touch-icon.png", "image/png"),
+    "/static/icons/icon-192.png": ("icons/icon-192.png", "image/png"),
+    "/static/icons/icon-512.png": ("icons/icon-512.png", "image/png"),
+    "/static/icons/icon-maskable-512.png": ("icons/icon-maskable-512.png", "image/png"),
+    "/static/icons/figure.png": ("icons/figure.png", "image/png"),
+    "/static/icons/megavibe.svg": ("icons/megavibe.svg", "image/svg+xml"),
+    "/static/icons/manifest.webmanifest": (
+        "icons/manifest.webmanifest",
+        "application/manifest+json",
+    ),
     # The vendored design system (see web/ds/DESIGN-SYSTEM-VERSION).
     "/static/ds/tokens.css": ("ds/tokens.css", "text/css; charset=utf-8"),
     "/static/ds/base.css": ("ds/base.css", "text/css; charset=utf-8"),
@@ -682,7 +696,8 @@ _SECURITY_HEADERS = [
     (
         "Content-Security-Policy",
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-        "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; "
+        "frame-ancestors 'none'",
     ),
 ]
 COOKIE = "hub_session"

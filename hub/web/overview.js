@@ -175,7 +175,14 @@ export function initOverview(ctx) {
     if (filter === "later" && !data.later.length) filter = "all";
     const items = filter === "later" ? data.later : data.items.filter((i) => filter === "all" || i.kind === filter);
     for (const item of items) list.append(card(item));
-    if (!items.length) list.append(el("li", t("ov-empty"), "ov-empty"));
+    if (!items.length) {
+      const empty = el("li", null, "ov-empty");
+      const fig = el("img", null, "hub-figure small");
+      fig.src = "/static/icons/figure.png";
+      fig.alt = "";
+      empty.append(fig, el("p", t("ov-empty")));
+      list.append(empty);
+    }
     if (filter === "all" && data.later.length) {
       const note = el("li", null, "ov-later-note");
       const b = el("button", fill("ov-later-n", { n: data.later.length }), "ds-link-btn");

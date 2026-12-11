@@ -4,7 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hub</title>
-<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="icon" href="/static/icons/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="/static/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="/static/icons/favicon-16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<link rel="manifest" href="/static/icons/manifest.webmanifest">
+<meta name="theme-color" content="#0a120e">
 <link rel="stylesheet" href="/static/ds/tokens.css">
 <link rel="stylesheet" href="/static/ds/base.css">
 <link rel="stylesheet" href="/static/app.css">
@@ -14,18 +19,20 @@
 <a class="ds-skip" href="#messages" data-t="skip">Naar berichten</a>
 
 <main id="login" hidden>
-  <span class="ds-brand"><img class="hub-mark" src="/static/logo.svg" alt="">Hub</span>
+  <img class="hub-figure" src="/static/icons/figure.png" alt="" width="240" height="240">
+  <span class="ds-brand"><img class="hub-mark" src="/static/icons/icon-192.png" alt="">Hub</span>
   <form id="login-form" class="stack">
     <label class="ds-label" for="token" data-t="token">Token</label>
     <input class="ds-input" id="token" type="password" autocomplete="off" required>
     <button class="ds-btn ds-btn--primary" type="submit" data-t="signin">Inloggen</button>
     <p id="login-error" class="error" role="alert"></p>
   </form>
+  <footer class="hub-foot"><a href="https://megavibe.nl" rel="noopener"><img src="/static/icons/megavibe.svg" alt="" class="mv-mark"><span data-t="part_of">Onderdeel van MegaVibe</span></a></footer>
 </main>
 
 <div id="app" hidden>
   <header class="hub-top">
-    <span class="ds-brand"><img class="hub-mark" src="/static/logo.svg" alt="">Hub</span>
+    <span class="ds-brand"><img class="hub-mark" src="/static/icons/icon-192.png" alt="">Hub</span>
     <div class="hub-tabs" role="group" aria-label="Onderdeel">
       <button id="tab-ov" class="ds-btn" type="button" aria-pressed="true"><span data-t="overview">Overzicht</span> <span id="ov-count" class="badge unread" hidden></span></button>
       <button id="tab-conv" class="ds-btn" type="button" aria-pressed="false" data-t="conversations">Gesprekken</button>
@@ -184,6 +191,7 @@
       </form>
     </section>
   </div>
+  <footer class="hub-foot"><a href="https://megavibe.nl" rel="noopener"><img src="/static/icons/megavibe.svg" alt="" class="mv-mark"><span data-t="part_of">Onderdeel van MegaVibe</span></a></footer>
 </div>
 </body>
 </html>

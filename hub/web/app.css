@@ -202,3 +202,13 @@ form.stack { display: flex; flex-direction: column; gap: var(--space-2); }
 .ov-overdue { border-color: var(--warning); color: var(--ink); background: var(--warning-bg); }
 .ov-later-note { text-align: center; padding: var(--space-2); }
 @media (max-width: 800px) { .ov-later { margin-inline-start: 0; } .ov-later-opts { inset-inline-end: auto; inset-inline-start: 0; } }
+
+/* The hub's own artwork (rule 46) and the MegaVibe umbrella line. */
+.hub-mark { border-radius: var(--radius-s); image-rendering: pixelated; }
+.hub-figure { display: block; width: 240px; height: auto; max-width: 70%; margin: 0 auto var(--space-4);
+  border-radius: var(--radius-m); image-rendering: pixelated; }
+.hub-figure.small { width: 140px; margin-bottom: var(--space-2); }
+.hub-foot { padding: var(--space-3) var(--space-4); text-align: center; font-size: var(--type-small); }
+.hub-foot a { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted); text-decoration: none; }
+.hub-foot a:hover { color: var(--ink); text-decoration: underline; }
+.mv-mark { width: 18px; height: 18px; }
