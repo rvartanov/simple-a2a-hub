@@ -228,7 +228,6 @@ def _run(args: argparse.Namespace) -> int:
     elif args.cmd == "revoke":
         hub.revoke_token(op, args.token_id)
     elif args.cmd == "handbook-export":
-
         from hub import export
 
         got = export.render(hub, op, Path(args.out), with_values=not args.no_values)
@@ -236,7 +235,6 @@ def _run(args: argparse.Namespace) -> int:
         if got["missing"]:
             print("no value for: " + ", ".join(got["missing"]), file=sys.stderr)
     elif args.cmd == "handbook-import":
-
         from hub import importer
 
         got = importer.run(
