@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Hardening for the internet: request cap (503), slow-client timeout, throttles on failed sign-ins and client registrations per address, HSTS.
+
 ## 0.1.0-beta.1 (2026-12-11)
 
 First beta. Built in five steps (ADR 0001); see below. Known limits: SQLite (a handful of participants), no passkeys yet, hosted connectors need the hub on the internet (not done).

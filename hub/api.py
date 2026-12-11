@@ -332,6 +332,7 @@ _STATIC = {
 _SECURITY_HEADERS = [
     ("X-Content-Type-Options", "nosniff"),
     ("Referrer-Policy", "no-referrer"),
+    ("Strict-Transport-Security", "max-age=31536000"),
     (
         "Content-Security-Policy",
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -375,6 +376,48 @@ def _actor(hub: Hub, environ: Environ, method: str) -> tuple[Participant, Rechec
         if actor is not None:
             return actor, lambda h: h.session_actor(sid)
     raise Unauthorized("sign in or send a bearer token")
+
+
+class _Throttle:
+    """Slows down guessing: per client address, at most ``limit`` events in
+    ``window`` seconds (failed sign-ins, client registrations)."""
+
+    def __init__(self, limit: int, window: float) -> None:
+        self.limit = limit
+        self.window = window
+        self.events: dict[str, list[float]] = {}
+        self.lock = threading.Lock()
+
+    def _recent(self, key: str, now: float) -> list[float]:
+        times = [t for t in self.events.get(key, []) if now - t < self.window]
+        if times:
+            self.events[key] = times
+        else:
+            self.events.pop(key, None)
+        return times
+
+    def blocked(self, key: str) -> bool:
+        with self.lock:
+            return len(self._recent(key, time.monotonic())) >= self.limit
+
+    def add(self, key: str) -> None:
+        with self.lock:
+            now = time.monotonic()
+            times = self._recent(key, now)
+            times.append(now)
+            self.events[key] = times
+            if len(self.events) > 10_000:  # bound memory under a flood
+                self.events.clear()
+
+
+def client_address(environ: Environ) -> str:
+    """The caller's address. Behind our own proxy on this machine, the last
+    X-Forwarded-For entry is the one the proxy added, so it cannot be faked."""
+    remote = str(environ.get("REMOTE_ADDR", ""))
+    forwarded = str(environ.get("HTTP_X_FORWARDED_FOR", ""))
+    if remote in ("127.0.0.1", "::1") and forwarded:
+        return forwarded.split(",")[-1].strip()[:64] or remote
+    return remote
 
 
 class _StreamSlots:
@@ -453,11 +496,40 @@ def make_app(
     streams_per_participant: int = 4,
     streams_total: int = 64,
     public_url: str | None = None,
+    failed_auth_limit: int = 30,
+    registrations_per_hour: int = 20,
 ) -> Callable[[Environ, StartResponse], Iterable[bytes]]:
     """Build the WSGI app. ``hub_factory`` gives a Hub per request (own connection)."""
     slots = _StreamSlots(streams_per_participant, streams_total)
+    failures = _Throttle(failed_auth_limit, 600.0)
+    registrations = _Throttle(registrations_per_hour, 3600.0)
+    guarded = ("/v0/session", "/oauth/token", "/oauth/register", "/mcp")
 
     def app(environ: Environ, start: StartResponse) -> Iterable[bytes]:
+        path = environ.get("PATH_INFO", "")
+        who = client_address(environ)
+        if (
+            failures.blocked(who)
+            and ("HTTP_AUTHORIZATION" in environ or path in guarded or path.startswith("/v0/"))
+            and path != "/v0/health"
+        ):
+            return _reply(start, 429, {"error": "too_many_attempts"}, [("Retry-After", "600")])
+        if path == "/oauth/register" and environ.get("REQUEST_METHOD") == "POST":
+            if registrations.blocked(who):
+                return _reply(
+                    start, 429, {"error": "too_many_registrations"}, [("Retry-After", "3600")]
+                )
+            registrations.add(who)
+
+        def watch(status: str, headers: list[tuple[str, str]], *rest: Any) -> Any:
+            code = status[:3]
+            if code == "401" or (path in guarded and code in ("400", "403")):
+                failures.add(who)
+            return start(status, headers, *rest)
+
+        return inner(environ, watch)
+
+    def inner(environ: Environ, start: StartResponse) -> Iterable[bytes]:
         method = environ.get("REQUEST_METHOD", "GET")
         path = environ.get("PATH_INFO", "")
         if method == "GET" and path in _STATIC:
