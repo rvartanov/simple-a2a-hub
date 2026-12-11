@@ -11,6 +11,7 @@
 - Later never hides anything for good (schema 13): choose tomorrow or next week (08:00), see everything set aside under a Later filter with its return time and "Bring back now", and after a week of setting aside an item stays on top, marked, and cannot go later again. `when` and action `back` on `POST /v0/attention/act` and `hub_attention_act`.
 - The hub's own artwork (interface rule 46): the switchboard operator in the green pixel style replaces the generic node logo. Favicon in every size (`.ico`, 16 and 32 px with a simple pixel earpiece mark, 180 px apple-touch, 192/512 and maskable 512 in a web manifest), all made with the design system's `tools/app_icons.py`; the head beside "Hub" in the header, the full figure on sign-in and when nothing waits for you; "Part of MegaVibe" with the MegaVibe mark in the footer. The CSP allows the manifest.
 - `contrib/hub-ask/hub-ask`: put a question for a person on their overview as a task assigned to them, in one private conversation "Vragen voor <name>", with an optional source link. Standard library only.
+- `hub wake-routes --add-push NAME URL [--secret-file F]`: the machine operator gives a person an ntfy-style push route (approved at once).
 
 ### Fixed
 - Web addresses in messages are clickable links. `hub-ask` requires `--source` with an https link to the item itself (not a project chat).

@@ -142,6 +142,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     wr = sub.add_parser("wake-routes", help="list everyone's wake routes, or approve one")
     wr.add_argument("--approve", metavar="ROUTE_ID")
+    wr.add_argument(
+        "--add-push",
+        nargs=2,
+        metavar=("NAME", "URL"),
+        help="give a person an ntfy-style push route (direct messages, quiet hours held)",
+    )
+    wr.add_argument("--secret-file", help="file with the bearer token for --add-push")
 
     for cmd, desc in (
         ("wait", "client: wait for messages for you, print a short summary, exit"),
@@ -221,7 +228,6 @@ def _run(args: argparse.Namespace) -> int:
     elif args.cmd == "revoke":
         hub.revoke_token(op, args.token_id)
     elif args.cmd == "handbook-export":
-        from pathlib import Path
 
         from hub import export
 
@@ -230,7 +236,6 @@ def _run(args: argparse.Namespace) -> int:
         if got["missing"]:
             print("no value for: " + ", ".join(got["missing"]), file=sys.stderr)
     elif args.cmd == "handbook-import":
-        from pathlib import Path
 
         from hub import importer
 
@@ -255,6 +260,15 @@ def _run(args: argparse.Namespace) -> int:
     elif args.cmd == "wake-routes":
         if args.approve:
             wake.approve_route(hub, op, args.approve)
+        if args.add_push:
+            pname, url = args.add_push
+            secret = Path(args.secret_file).read_text().strip() if args.secret_file else None
+            pid = hub.find_participant(pname).id
+            route, _ = wake.add_route(
+                hub, op, "push", url, pid=pid, label="telefoon", secret=secret
+            )
+            if route["status"] != "active":
+                wake.approve_route(hub, op, route["id"], url)
         for r in wake.list_routes(hub, op, "*"):
             print(
                 f"{r['id']}  {r['participant_name']:<16} {r['kind']:<15} {r['status']:<8}"

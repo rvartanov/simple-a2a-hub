@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from hub import attention, handbook, registers, wake
@@ -211,3 +213,21 @@ def test_admin_decides_a_rules_proposal_only_with_a_source(world: World) -> None
     out = handbook.review(h, world.admin, p["id"], "accept", "hub, 11-12 14:15, Robert: '1 ja'")
     assert out["status"] == "accepted"
     assert "op verzoek van Robert" in handbook.read(h, world.trusted, "rules/house")["reason"]
+
+
+def test_cli_gives_a_person_a_push_route(tmp_path: Path) -> None:
+    from hub import cli
+
+    db = str(tmp_path / "hub.db")
+    cli.main(["--db", db, "init"])
+    cli.main(["--db", db, "participant", "Sam", "--kind", "human", "--role", "trusted"])
+    sf = tmp_path / "s"
+    sf.write_text("tk_example\n")
+    cli.main(
+        ["--db", db, "wake-routes", "--add-push", "Sam", "http://127.0.0.1:9/topic",
+         "--secret-file", str(sf)]
+    )  # fmt: skip
+    import sqlite3
+
+    row = sqlite3.connect(db).execute("SELECT kind, status, secret FROM wake_route").fetchone()
+    assert row == ("push", "active", "tk_example")
