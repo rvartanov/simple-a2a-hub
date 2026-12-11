@@ -1,8 +1,9 @@
 # Project guidance
 
-The maintainer approved v0 (ADR 0001) on 2026-12-11; build it in small PRs. Anything beyond ADR 0001 still needs a new ADR. Do not start services, create production credentials, enable adapters, send agents messages, make runtime infrastructure public, or deploy as part of this proposal. Record future implementation decisions in an ADR before widening scope.
+The maintainer approved v0 (ADR 0001) on 2026-12-11; build it in small PRs. Anything beyond ADR 0001 still needs a new ADR. Deploying, credentials, adapters and public exposure are operator actions with the maintainer's approval, never a side effect of a code change. Record implementation decisions in an ADR before widening scope.
 
-- MegaVibe baseline: English is the default GitHub language. Ship NL and EN together in the UI and operator documentation. Apply the current approved MegaVibe design patterns (spacing, semantic colors, accessible navigation, focus, forms and touch targets). Never rely on color alone.
+- MegaVibe baseline: English is the default GitHub language. Ship NL and EN together in the UI and operator documentation. Never rely on color alone.
+- House style: the web page uses the vendored MegaVibe design system in `hub/web/ds/` (tokens, base components, date helper, icons), recorded in `hub/web/ds/DESIGN-SYSTEM-VERSION`. Do not edit vendored files and do not add own colours or tokens: `app.css` uses tokens only (a test checks this). A new need goes into the design system first, then is vendored here. Follow its interface rules (`docs/interface-rules.md` there).
 - The MegaVibe default for new public repositories is MIT. Keep the existing license and third-party notices when working on inherited code. Start working previews at `v0.0.1-alpha.1`; start beta at `v0.1.0-beta.1` after the core is stable enough for testers. Never tag a design as running software or rewrite existing release tags.
 - Before any public push or visibility change, inspect the exact tracked tree, assets and history for private names, internal endpoints, live secrets, credentials and hidden metadata. Never mirror private deployment notes or real data into the public repo. Publish only the sanitized product copy.
 - Keep secrets, live identity information, internal URLs, connector exports and message bodies out of commits, test traces and issues. Use synthetic fixtures.

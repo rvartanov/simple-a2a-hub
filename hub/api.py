@@ -328,6 +328,13 @@ _STATIC = {
     "/static/oauth.js": ("oauth.js", "text/javascript; charset=utf-8"),
     "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/static/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/static/logo.svg": ("logo.svg", "image/svg+xml"),
+    # The vendored design system (see web/ds/DESIGN-SYSTEM-VERSION).
+    "/static/ds/tokens.css": ("ds/tokens.css", "text/css; charset=utf-8"),
+    "/static/ds/base.css": ("ds/base.css", "text/css; charset=utf-8"),
+    "/static/ds/i18n.js": ("ds/i18n.js", "text/javascript; charset=utf-8"),
+    "/static/ds/icons/bot.svg": ("ds/icons/bot.svg", "image/svg+xml"),
+    "/static/ds/icons/user-round.svg": ("ds/icons/user-round.svg", "image/svg+xml"),
 }
 _SECURITY_HEADERS = [
     ("X-Content-Type-Options", "nosniff"),
