@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- House style: the web page and the consent page use the MegaVibe design system (vendored, version recorded), a hub logo and favicon, and avatars (initials with a human or agent icon). Dates follow the house notation. On a phone the conversation list and a conversation are separate screens with Back.
+- Static checks: every page has a language, every field a label, images an alt text, and own styles use tokens only.
+- `CLAUDE.md` imports `AGENTS.md`.
+
 ## 0.1.0-beta.2 (2026-12-11)
 
 ### Added

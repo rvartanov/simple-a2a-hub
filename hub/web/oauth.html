@@ -4,23 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hub: toegang geven</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/ds/tokens.css">
+<link rel="stylesheet" href="/static/ds/base.css">
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/oauth.js" defer></script>
 </head>
 <body>
-<main id="consent">
-  <h1>Hub</h1>
+<main id="consent" class="ds-main ds-main--narrow">
+  <span class="ds-brand"><img class="hub-mark" src="/static/logo.svg" alt="">Hub</span>
   <p id="error" class="error" role="alert"></p>
-  <form id="login-form" hidden>
-    <label for="token" id="l-token">Token</label>
-    <input id="token" type="password" autocomplete="off" required>
-    <button type="submit" id="l-signin">Inloggen</button>
+  <form id="login-form" class="stack" hidden>
+    <label class="ds-label" for="token" id="l-token">Token</label>
+    <input class="ds-input" id="token" type="password" autocomplete="off" required>
+    <button class="ds-btn ds-btn--primary" type="submit" id="l-signin">Inloggen</button>
   </form>
   <section id="ask" hidden>
     <p id="question"></p>
     <p id="target" class="meta"></p>
-    <button id="allow" type="button">Toestaan</button>
-    <button id="deny" type="button">Weigeren</button>
+    <button class="ds-btn ds-btn--primary" id="allow" type="button">Toestaan</button>
+    <button class="ds-btn" id="deny" type="button">Weigeren</button>
   </section>
 </main>
 </body>

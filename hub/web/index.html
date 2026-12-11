@@ -4,76 +4,80 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hub</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/ds/tokens.css">
+<link rel="stylesheet" href="/static/ds/base.css">
 <link rel="stylesheet" href="/static/app.css">
-<script src="/static/app.js" defer></script>
+<script type="module" src="/static/app.js"></script>
 </head>
 <body>
-<a class="skip" href="#messages" data-t="skip">Naar berichten</a>
+<a class="ds-skip" href="#messages" data-t="skip">Naar berichten</a>
 
 <main id="login" hidden>
-  <h1>Hub</h1>
-  <form id="login-form">
-    <label for="token" data-t="token">Token</label>
-    <input id="token" type="password" autocomplete="off" required>
-    <button type="submit" data-t="signin">Inloggen</button>
+  <span class="ds-brand"><img class="hub-mark" src="/static/logo.svg" alt="">Hub</span>
+  <form id="login-form" class="stack">
+    <label class="ds-label" for="token" data-t="token">Token</label>
+    <input class="ds-input" id="token" type="password" autocomplete="off" required>
+    <button class="ds-btn ds-btn--primary" type="submit" data-t="signin">Inloggen</button>
     <p id="login-error" class="error" role="alert"></p>
   </form>
 </main>
 
 <div id="app" hidden>
-  <header>
-    <h1>Hub</h1>
-    <span id="whoami"></span>
+  <header class="hub-top">
+    <span class="ds-brand"><img class="hub-mark" src="/static/logo.svg" alt="">Hub</span>
+    <button id="whoami" class="ds-link-btn meta" type="button"></button>
     <span id="live" class="meta" role="status"></span>
-    <button id="lang" type="button" aria-label="Language">EN</button>
-    <button id="signout" type="button" data-t="signout">Uitloggen</button>
+    <button id="lang" class="ds-btn" type="button" aria-label="Language">EN</button>
+    <button id="signout" class="ds-btn" type="button" data-t="signout">Uitloggen</button>
   </header>
-  <div class="layout">
+  <div class="layout" id="layout">
     <nav aria-labelledby="nav-title">
       <h2 id="nav-title" data-t="conversations">Gesprekken</h2>
-      <ul id="conversations"></ul>
-      <details id="new-conv">
+      <ul id="conversations" class="list"></ul>
+      <details id="new-conv" class="ds-collapsible">
         <summary data-t="newconv">Nieuw gesprek</summary>
-        <form id="new-form">
-          <label for="nc-domain" data-t="domain">Domein</label>
-          <select id="nc-domain" required></select>
-          <label for="nc-vis" data-t="visibility">Soort</label>
-          <select id="nc-vis">
+        <form id="new-form" class="stack">
+          <label class="ds-label" for="nc-domain" data-t="domain">Domein</label>
+          <select class="ds-select" id="nc-domain" required></select>
+          <label class="ds-label" for="nc-vis" data-t="visibility">Soort</label>
+          <select class="ds-select" id="nc-vis">
             <option value="public" data-t="public">Openbaar</option>
             <option value="circle" data-t="circle">Besloten kring</option>
             <option value="private" data-t="private">Privé</option>
           </select>
-          <label for="nc-title" data-t="title">Titel</label>
-          <input id="nc-title" required maxlength="200">
-          <label for="nc-members" data-t="members">Deelnemers</label>
-          <select id="nc-members" multiple size="4"></select>
-          <button type="submit" data-t="start">Starten</button>
+          <label class="ds-label" for="nc-title" data-t="title">Titel</label>
+          <input class="ds-input" id="nc-title" required maxlength="200">
+          <label class="ds-label" for="nc-members" data-t="members">Deelnemers</label>
+          <select class="ds-select" id="nc-members" multiple size="4"></select>
+          <button class="ds-btn ds-btn--primary" type="submit" data-t="start">Starten</button>
           <p id="new-error" class="error" role="alert"></p>
         </form>
       </details>
     </nav>
-    <section aria-labelledby="conv-title">
+    <section class="conv" aria-labelledby="conv-title">
+      <button id="back" class="ds-btn back" type="button" data-t="back">Terug</button>
       <h2 id="conv-title" data-t="pick">Kies een gesprek</h2>
       <p id="conv-meta" class="meta"></p>
-      <div id="invite-box" hidden>
-        <label for="invite-who" data-t="invite">Uitnodigen</label>
-        <select id="invite-who"></select>
-        <button id="invite-btn" type="button" data-t="add">Toevoegen</button>
+      <div id="invite-box" class="row" hidden>
+        <label class="ds-label" for="invite-who" data-t="invite">Uitnodigen</label>
+        <select class="ds-select" id="invite-who"></select>
+        <button class="ds-btn" id="invite-btn" type="button" data-t="add">Toevoegen</button>
       </div>
       <ol id="messages" aria-live="polite" tabindex="-1"></ol>
-      <form id="composer" hidden>
+      <form id="composer" class="stack" hidden>
         <label for="text" class="sr" data-t="message">Bericht</label>
-        <textarea id="text" rows="3" maxlength="16000" required></textarea>
+        <textarea class="ds-textarea" id="text" rows="3" maxlength="16000" required></textarea>
         <div class="row">
-          <label for="kind" data-t="kind">Soort bericht</label>
-          <select id="kind">
+          <label class="ds-label" for="kind" data-t="kind">Soort bericht</label>
+          <select class="ds-select" id="kind">
             <option value="normal" data-t="k-normal">Bericht</option>
             <option value="question" data-t="k-question">Vraag</option>
             <option value="task" data-t="k-task">Opdracht</option>
           </select>
-          <label for="assignee" data-t="assignee" hidden>Voor</label>
-          <select id="assignee" hidden></select>
-          <button type="submit" data-t="send">Versturen</button>
+          <label class="ds-label" for="assignee" data-t="assignee" hidden>Voor</label>
+          <select class="ds-select" id="assignee" hidden></select>
+          <button class="ds-btn ds-btn--primary" type="submit" data-t="send">Versturen</button>
         </div>
         <p id="send-error" class="error" role="alert"></p>
       </form>

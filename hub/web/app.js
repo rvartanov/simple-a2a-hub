@@ -1,10 +1,11 @@
 // Hub web client. Plain JavaScript, no dependencies. All text from the server
 // is placed with textContent, never as HTML.
 "use strict";
+import { formatDateTime } from "/static/ds/i18n.js";
 
 const T = {
   nl: {
-    skip: "Naar berichten", token: "Token", signin: "Inloggen", signout: "Uitloggen",
+    skip: "Naar berichten", back: "Terug", token: "Token", signin: "Inloggen", signout: "Uitloggen",
     conversations: "Gesprekken", newconv: "Nieuw gesprek", domain: "Domein", visibility: "Soort",
     public: "Openbaar", circle: "Besloten kring", private: "Privé", title: "Titel",
     members: "Deelnemers", start: "Starten", pick: "Kies een gesprek", invite: "Uitnodigen",
@@ -19,7 +20,7 @@ const T = {
     https: "Inloggen werkt alleen via HTTPS.",
   },
   en: {
-    skip: "Skip to messages", token: "Token", signin: "Sign in", signout: "Sign out",
+    skip: "Skip to messages", back: "Back", token: "Token", signin: "Sign in", signout: "Sign out",
     conversations: "Conversations", newconv: "New conversation", domain: "Domain",
     visibility: "Kind", public: "Public", circle: "Closed circle", private: "Private",
     title: "Title", members: "Participants", start: "Start", pick: "Pick a conversation",
@@ -69,9 +70,20 @@ async function api(method, path, body) {
 
 function name(id) { return (state.people.get(id) || { name: id }).name; }
 
+// Avatar: initials on a quiet disc, with a small icon for human or agent.
+function avatar(id, large) {
+  const p = state.people.get(id) || { name: id, kind: "agent" };
+  const words = p.name.split(/\s+/).filter(Boolean);
+  const initials = (words.length > 1 ? words[0][0] + words[1][0] : p.name.slice(0, 2)).toUpperCase();
+  const a = el("span", null, large ? "avatar large" : "avatar");
+  a.setAttribute("aria-hidden", "true");
+  a.append(el("span", initials), el("span", null, `kind ${p.kind === "human" ? "human" : "agent"}`));
+  return a;
+}
+
 function renderMe() {
   const me = state.me;
-  $("whoami").textContent = `${me.name} · ${t(me.role)}`;
+  $("whoami").replaceChildren(avatar(me.id), el("span", ` ${me.name} · ${t(me.role)}`));
 }
 
 function renderNav() {
@@ -88,7 +100,7 @@ function renderNav() {
       const li = el("li");
       const b = el("button");
       b.type = "button";
-      b.append(el("span", c.title), el("span", t(c.visibility), "badge"));
+      b.append(el("span", c.title, "grow"), el("span", t(c.visibility), "badge"));
       const n = state.unread.get(c.id) || 0;
       if (n) b.append(el("span", `${n}`, "badge unread"));
       if (state.current && state.current.id === c.id) b.setAttribute("aria-current", "true");
@@ -105,19 +117,22 @@ function layerWord(m) {
 }
 
 function renderMessage(m) {
-  const li = el("li", null, m.kind === "task" ? "task" : "");
-  const head = el("div");
+  const li = el("li");
+  li.append(avatar(m.sender));
+  const body = el("div", null, m.kind === "task" ? "body task" : "body");
+  li.append(body);
+  const head = el("div", null, "row");
   head.append(el("span", name(m.sender), "from"), el("span", layerWord(m), "badge"));
-  const time = el("time", new Date(m.created_at).toLocaleString(lang));
+  const time = el("time", formatDateTime(m.created_at));
   time.dateTime = m.created_at;
   head.append(" ", time);
-  li.append(head);
+  body.append(head);
   if (m.kind === "task") {
-    li.append(el("div", `${t("task")} ${name(m.assignee)} · ${t(m.status)}`, "meta"));
+    body.append(el("div", `${t("task")} ${name(m.assignee)} · ${t(m.status)}`, "meta"));
   } else if (m.kind === "question") {
-    li.append(el("div", t("question"), "meta"));
+    body.append(el("div", t("question"), "meta"));
   }
-  li.append(el("p", m.text, "text"));
+  body.append(el("p", m.text, "text"));
   if (m.kind === "task" && m.assignee === state.me.id && ["open", "accepted"].includes(m.status)) {
     const row = el("div", null, "row");
     const choices = m.status === "open" ? ["accepted", "done", "refused"] : ["done", "refused"];
@@ -134,7 +149,7 @@ function renderMessage(m) {
       });
       row.append(b);
     }
-    li.append(row);
+    body.append(row);
   }
   return li;
 }
@@ -144,6 +159,7 @@ async function openConv(id) {
   if (!conv) return;
   state.current = conv;
   state.unread.delete(id);
+  $("layout").classList.add("open");
   $("conv-title").textContent = conv.title;
   $("conv-meta").textContent = `${conv.domain} · ${t(conv.visibility)}`;
   const messages = await api("GET", `/v0/conversations/${id}/messages?after=0&limit=500`);
@@ -258,6 +274,12 @@ $("login-form").addEventListener("submit", async (e) => {
 $("signout").addEventListener("click", async () => {
   await api("DELETE", "/v0/session").catch(() => {});
   location.reload();
+});
+
+$("back").addEventListener("click", () => {
+  $("layout").classList.remove("open");
+  state.current = null;
+  renderNav();
 });
 
 $("lang").addEventListener("click", () => {
