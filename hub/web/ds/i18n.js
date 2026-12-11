@@ -47,7 +47,7 @@ export function formatDate(locale, value, options) {
 }
 
 /* House date and time rule (Robert 31-10-2026 and 1-11-2026), the same in nl and en:
-   dates d-m-yyyy, clock times HH:mm (24 h). Sport times always carry seconds: durations,
+   dates dd-mm-yyyy (day and month always two digits, rule 21), clock times HH:mm (24 h). Sport times always carry seconds: durations,
    laps, splits, pace, race times and recorded timestamps ({ seconds: true } gives HH:mm:ss).
    A planned start time is a plain clock time. `timeZone` is optional; the default is the device zone. */
 function parts(value, timeZone) {
@@ -64,7 +64,7 @@ function parts(value, timeZone) {
 
 export function formatDay(value, timeZone) {
   const p = parts(value, timeZone);
-  return `${Number(p.day)}-${Number(p.month)}-${p.year}`;
+  return `${p.day.padStart(2, "0")}-${p.month.padStart(2, "0")}-${p.year}`;
 }
 
 export function formatClock(value, timeZone, { seconds = false } = {}) {
