@@ -43,13 +43,15 @@ if [ -f "$HOME_DIR/agent.env" ]; then
     done < "$HOME_DIR/agent.env"
 fi
 [ -r "$TOKEN_FILE" ] || { echo "token file not readable" >&2; exit 2; }
+# The path goes into a quoted command in mcp.json: spaces are fine, quotes are not.
+case $TOKEN_FILE in *[\'\"\\]*) echo "token file path may not contain quotes or backslashes" >&2; exit 2;; esac
 QUIET=${HUB_QUIET:-23-8}; Q_START=${QUIET%-*}; Q_END=${QUIET#*-}
 umask 077
 mkdir -p "$STATE"
 # The MCP config points at the agent's own token file, never at the token itself.
 cat > "$STATE/mcp.json" <<JSON
 {"mcpServers": {"hub": {"type": "http", "url": "$HUB_URL/mcp",
-  "headersHelper": "$HOME/.local/bin/hub-mcp-headers $TOKEN_FILE"}}}
+  "headersHelper": "'$HOME/.local/bin/hub-mcp-headers' '$TOKEN_FILE'"}}}
 JSON
 quiet() {
     h=$(date +%H | sed 's/^0//')
