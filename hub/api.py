@@ -189,6 +189,7 @@ def _hb_write(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...
         _str(body, "body"),
         base,
         _str(body, "reason", required=False) or "",
+        source=_str(body, "source", required=False) or "",
     )
 
 
