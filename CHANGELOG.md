@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta.3 (2026-12-11)
 
 ### Added
 - Profile pages for people, bots and agents: about, how to reach, role, domains, last message; a participants list on the web page; MCP tools `hub_profile` and `hub_set_profile`; `GET /v0/participants/{id or name}`, `PUT /v0/profile`.
