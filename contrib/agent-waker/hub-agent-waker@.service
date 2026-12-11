@@ -1,0 +1,11 @@
+[Unit]
+Description=Hub agent waker for %i: hub messages start a short Claude run with hub tools only
+After=hub.service
+
+[Service]
+ExecStart=/bin/sh %h/.local/libexec/hub-agent-waker.sh %i
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=default.target
