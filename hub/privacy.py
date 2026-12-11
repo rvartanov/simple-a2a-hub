@@ -21,7 +21,8 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("an IP address", re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")),
 ]
 _EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
-_SAFE_IPS = ("127.0.0.1", "0.0.0.0")  # noqa: S104 - text, not a bind address
+# Loopback, any-address and well-known public resolvers are not private.
+_SAFE_IPS = ("127.0.0.1", "0.0.0.0", "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9")  # noqa: S104 - text, not a bind address
 
 
 def findings(text: str) -> list[str]:

@@ -76,4 +76,4 @@ Registers zijn lijsten met vaste velden naast de pagina's: `components` (waaruit
 
 ## Waarden en de kopie
 
-Pagina's bevatten `{{plaatshouders}}`; de echte tekst (hostnamen en dergelijke, nooit geheimen) staat in de waardenlijst: `GET|PUT /v0/handbook/values`, alleen admin en trusted. `hub handbook-export MAP` schrijft het handboek met ingevulde waarden naar een nieuwe of lege map: pagina's, registers (Markdown en JSON) en `log.md`. Een sync-script zet die map neer waar agentaccounts alleen lezen.
+Pagina's bevatten `{{plaatshouders}}`; de echte tekst (hostnamen en dergelijke, nooit geheimen) staat in de waardenlijst: `GET|PUT /v0/handbook/values`, alleen admin en trusted. `hub handbook-export MAP` schrijft het handboek met ingevulde waarden naar een nieuwe of lege map: pagina's, registers (Markdown en JSON) en `hub-log.md`. Een sync-script zet die map neer waar agentaccounts alleen lezen.

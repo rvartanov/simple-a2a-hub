@@ -49,7 +49,7 @@ def test_render(world: World, tmp_path: Path) -> None:
     assert "| hub | a \\| b |" in table and "Admin Bot" in table
     assert json.loads((out / "registers/components.json").read_text())[0]["owner"] == "Admin Bot"
     assert oct((out / "services/hub.md").stat().st_mode)[-3:] == "640"
-    assert "decision: Robert: values stay off the pages." in (out / "log.md").read_text()
+    assert "decision: Robert: values stay off the pages." in (out / "hub-log.md").read_text()
     with pytest.raises(Invalid):
         export.render(hub, admin, out)  # not empty
     with pytest.raises(Forbidden):

@@ -17,7 +17,7 @@ from hub import registers
 from hub.model import Participant
 from hub.service import Hub, Invalid, _now
 
-_PLACEHOLDER = re.compile(r"\{\{\s*([a-z0-9_.-]+)\s*\}\}", re.I)
+_PLACEHOLDER = re.compile(r"\{\{\s*([a-z][a-z0-9_.-]*)\s*\}\}", re.I)
 _VALUE_KEY = re.compile(r"^[a-z0-9_.-]{1,64}$", re.I)
 MAX_VALUE = 2000
 
@@ -139,5 +139,5 @@ def render(hub: Hub, actor: Participant, out: Path) -> dict[str, Any]:
         f" · {x['kind']}{' · ' + x['page'] if x['page'] else ''}: {x['text']}"
         for x in log
     ]
-    _write(out / "log.md", fill("\n".join(lines) + "\n", values, missing))
+    _write(out / "hub-log.md", fill("\n".join(lines) + "\n", values, missing))
     return {"pages": len(pages), "registers": len(regs), "missing": sorted(missing)}
