@@ -49,7 +49,13 @@ def sign_in(world: World, pid: str) -> str:
 
 
 def test_static_pages_have_strict_headers(world: World) -> None:
-    for path in ("/", "/static/app.js", "/static/app.css"):
+    for path in (
+        "/",
+        "/static/app.js",
+        "/static/app.css",
+        "/favicon.ico",
+        "/static/icons/figure.png",
+    ):
         status, headers, body = request(world, "GET", path)
         assert status == 200 and body
         assert "script-src 'self'" in headers["Content-Security-Policy"]
