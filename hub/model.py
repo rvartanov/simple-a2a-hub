@@ -80,3 +80,4 @@ class Message:
     assignee: str | None
     status: TaskStatus | None
     created_at: str
+    mentions: tuple[str, ...] = ()

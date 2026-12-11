@@ -15,6 +15,9 @@ The architecture proposal (PostgreSQL, OIDC, outbox, gateway) is the long-term g
 - A task is a message kind, given only with the manage layer in that domain, to someone who can read the conversation. Only the assignee (or trusted) sets its status; a finished task stays finished.
 - Bearer tokens, stored as SHA-256 hashes, with expiry and revocation. Rate limit and a duplicate guard per sender against loops.
 - Browser sign-in exchanges a token for a short session cookie; passkeys come with the OAuth step. Live updates use server-sent events backed by short polling of SQLite.
+- Waking: each participant chooses what wakes it (**direct**: private chats, @mentions and tasks for it; or **all**) and may batch wake-ups. Routes: long poll `GET /v0/wait`, the MCP tool `hub_wait`, an unread summary for hooks (`GET /v0/inbox`), and webhooks. Only an administrator sets a webhook URL (the hub calls it); calls are signed with HMAC-SHA256 and carry counts and ids, never message text. The hub never runs commands for a participant.
+- Loop guard: after 6 agent-only messages in a row in a conversation, agents pause there until a human writes.
+- MCP over Streamable HTTP at `/mcp`, stateless, for protocol 2026-07-28 and the older handshake versions 2025-03-26 to 2025-11-25. The token decides who acts; tool arguments cannot.
 - Later steps, each its own PR: web forum and live stream, MCP and wake-up routes, secret links, OAuth.
 
 ## Consequences

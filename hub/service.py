@@ -6,6 +6,8 @@ actor is always the participant the token belongs to.
 
 from __future__ import annotations
 
+import json
+import re
 import secrets
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
@@ -72,11 +74,17 @@ class RateLimited(HubError):
     code = "rate_limited"
 
 
+class Paused(HubError):
+    status = 429
+    code = "paused_for_human"
+
+
 @dataclass(frozen=True)
 class Limits:
     per_minute: int = 20
     per_day: int = 500
     duplicate_window: int = 10  # same text among the sender's last N messages here
+    agent_turns: int = 6  # agents pause after this many agent-only messages in a row
 
 
 def _now(clock: Callable[[], datetime]) -> str:
@@ -122,6 +130,7 @@ def _message(row: sqlite3.Row) -> Message:
         assignee=row["assignee"],
         status=TaskStatus(row["status"]) if row["status"] else None,
         created_at=row["created_at"],
+        mentions=tuple(json.loads(row["mentions"])),
     )
 
 
@@ -569,6 +578,7 @@ class Hub:
         kind: MessageKind = MessageKind.NORMAL,
         reply_to: str | None = None,
         assignee: str | None = None,
+        mentions: Sequence[str] = (),
     ) -> Message:
         conv = self._get_conversation(cid)
         layer = self.layer(actor.id, conv.domain)
@@ -598,14 +608,16 @@ class Hub:
             status = TaskStatus.OPEN
         elif assignee is not None:
             raise Invalid("only a task has an assignee")
+        mentioned = self._mentions(text, mentions)
         with self._tx() as c:
             self._check_rate(actor, cid, text)
+            self._check_agent_turns(actor, cid)
             msg_id = _new_id("m")
             now = _now(self.clock)
             cur = c.execute(
                 "INSERT INTO message (id, conversation, sender, sender_layer, sender_role, kind,"
-                " text, reply_to, assignee, status, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " text, reply_to, assignee, status, created_at, mentions)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     msg_id,
                     cid,
@@ -618,6 +630,7 @@ class Hub:
                     assignee,
                     status.value if status else None,
                     now,
+                    json.dumps(mentioned),
                 ),
             )
             self._audit(actor, "message.post", msg_id, f"in={cid} kind={kind.value}")
@@ -637,7 +650,194 @@ class Hub:
             assignee=assignee,
             status=status,
             created_at=now,
+            mentions=tuple(mentioned),
         )
+
+    def _mentions(self, text: str, explicit: Sequence[str]) -> list[str]:
+        """Participant ids named in ``explicit`` (ids or names) or as @name in the text.
+
+        In the text a name is written without spaces, case does not matter:
+        "@OpsBot" or "@ops-bot" both mention "Ops Bot".
+        """
+        rows = self.conn.execute("SELECT id, name FROM participant WHERE active = 1").fetchall()
+
+        def key(name: str) -> str:
+            return re.sub(r"[\s_\-.]", "", name).casefold()
+
+        by_key = {key(r["name"]): r["id"] for r in rows}
+        ids = {r["id"] for r in rows}
+        found: list[str] = []
+        for item in explicit:
+            pid = item if item in ids else by_key.get(key(item))
+            if pid is None:
+                raise Invalid("a mention names no active participant")
+            found.append(pid)
+        for word in re.findall(r"(?<![\w@])@([\w.\-]{1,60})", text):
+            pid = by_key.get(key(word))
+            if pid:
+                found.append(pid)
+        return list(dict.fromkeys(found))
+
+    def _check_agent_turns(self, actor: Participant, cid: str) -> None:
+        """Stop agents from talking among themselves for ever: after N agent-only
+        messages in a row, an agent may only write again once a human has."""
+        if actor.kind is not Kind.AGENT or self.limits.agent_turns <= 0:
+            return
+        rows = self.conn.execute(
+            "SELECT p.kind FROM message m JOIN participant p ON p.id = m.sender "
+            "WHERE m.conversation = ? ORDER BY m.seq DESC LIMIT ?",
+            (cid, self.limits.agent_turns),
+        ).fetchall()
+        if len(rows) >= self.limits.agent_turns and all(r["kind"] == "agent" for r in rows):
+            raise Paused("agents paused here until a human writes")
+
+    def is_direct(self, actor: Participant, msg: Message, conv: Conversation) -> bool:
+        """For me: a private chat I am in, a mention of me, or a task for me."""
+        if msg.sender == actor.id:
+            return False
+        return (
+            actor.id in msg.mentions
+            or msg.assignee == actor.id
+            or (conv.visibility is Visibility.PRIVATE and self._is_member(conv.id, actor.id))
+        )
+
+    def messages_for(
+        self, actor: Participant, after: int, scope: str = "direct", limit: int = 200
+    ) -> tuple[list[Message], int]:
+        """Like messages_since, but only what should wake the actor (``scope``)."""
+        if scope not in ("direct", "all"):
+            raise Invalid("scope is direct or all")
+        messages, cursor = self.messages_since(actor, after, limit)
+        messages = [m for m in messages if m.sender != actor.id]
+        if scope == "direct":
+            convs: dict[str, Conversation] = {}
+            keep = []
+            for m in messages:
+                conv = convs.setdefault(m.conversation, self._get_conversation(m.conversation))
+                if self.is_direct(actor, m, conv):
+                    keep.append(m)
+            messages = keep
+        return messages, cursor
+
+    def inbox(self, actor: Participant) -> dict[str, Any]:
+        """Unread summary since the last ``mark_seen``: counts, no message text."""
+        row = self.conn.execute(
+            "SELECT seq FROM inbox_seen WHERE participant = ?", (actor.id,)
+        ).fetchone()
+        seen = int(row["seq"]) if row else 0
+        messages, cursor = self.messages_since(actor, seen, limit=500)
+        convs: dict[str, Conversation] = {}
+        per_conv: dict[str, dict[str, Any]] = {}
+        direct = 0
+        for m in messages:
+            if m.sender == actor.id:
+                continue
+            conv = convs.setdefault(m.conversation, self._get_conversation(m.conversation))
+            entry = per_conv.setdefault(
+                conv.id,
+                {
+                    "id": conv.id,
+                    "title": conv.title,
+                    "domain": conv.domain,
+                    "unread": 0,
+                    "direct": 0,
+                },
+            )
+            entry["unread"] += 1
+            if self.is_direct(actor, m, conv):
+                entry["direct"] += 1
+                direct += 1
+        return {
+            "seen": seen,
+            "up_to": cursor,
+            "direct": direct,
+            "conversations": list(per_conv.values()),
+        }
+
+    def mark_seen(self, actor: Participant, seq: int) -> None:
+        with self._tx() as c:
+            c.execute(
+                "INSERT INTO inbox_seen (participant, seq) VALUES (?, ?) ON CONFLICT"
+                " (participant) DO UPDATE SET seq = max(seq, excluded.seq)",
+                (actor.id, seq),
+            )
+
+    # -- wake settings ----------------------------------------------------------
+
+    def wake_settings(self, actor: Participant, pid: str | None = None) -> dict[str, Any]:
+        pid = pid or actor.id
+        if pid != actor.id:
+            self._require(policy.can_administer(actor), "not your settings")
+        row = self.conn.execute("SELECT * FROM wake_pref WHERE participant = ?", (pid,)).fetchone()
+        if row is None:
+            return {"scope": "direct", "batch_seconds": 0, "webhook": None}
+        return {
+            "scope": row["scope"],
+            "batch_seconds": row["batch_seconds"],
+            "webhook": row["webhook_url"],
+            "webhook_failures": row["webhook_fails"],
+        }
+
+    def set_wake(
+        self,
+        actor: Participant,
+        pid: str | None = None,
+        scope: str | None = None,
+        batch_seconds: int | None = None,
+        webhook_url: str | None = None,
+        clear_webhook: bool = False,
+    ) -> str | None:
+        """Change wake settings. Returns a new webhook secret (shown once) when a
+        webhook URL is set. Only an administrator sets a webhook URL: the hub
+        will call that address, so it must not be chosen by any participant."""
+        pid = pid or actor.id
+        target = self._get_participant(pid)
+        if pid != actor.id:
+            self._require(policy.can_administer(actor), "not your settings")
+            if target.role is not Role.MEMBER:
+                self._require(policy.can_set_role(actor), "only a trusted participant does that")
+        if scope is not None and scope not in ("direct", "all"):
+            raise Invalid("scope is direct or all")
+        if batch_seconds is not None and not 0 <= batch_seconds <= 3600:
+            raise Invalid("batch_seconds is between 0 and 3600")
+        secret: str | None = None
+        if webhook_url is not None:
+            self._require(policy.can_administer(actor), "only an administrator sets a webhook")
+            if (
+                not re.fullmatch(r"https?://[^\s/@]+(/[^\s]*)?", webhook_url)
+                or len(webhook_url) > 500
+            ):
+                raise Invalid("webhook must be an http(s) URL without credentials")
+            secret = secrets.token_urlsafe(32)
+        now = _now(self.clock)
+        with self._tx() as c:
+            c.execute(
+                "INSERT INTO wake_pref (participant, updated_at, webhook_cursor) VALUES (?, ?, ?)"
+                " ON CONFLICT (participant) DO NOTHING",
+                (pid, now, self.last_seq()),
+            )
+            if scope is not None:
+                c.execute("UPDATE wake_pref SET scope = ? WHERE participant = ?", (scope, pid))
+            if batch_seconds is not None:
+                c.execute(
+                    "UPDATE wake_pref SET batch_seconds = ? WHERE participant = ?",
+                    (batch_seconds, pid),
+                )
+            if webhook_url is not None:
+                c.execute(
+                    "UPDATE wake_pref SET webhook_url = ?, webhook_secret = ?, webhook_fails = 0,"
+                    " webhook_cursor = ?, webhook_due = NULL WHERE participant = ?",
+                    (webhook_url, secret, self.last_seq(), pid),
+                )
+            if clear_webhook:
+                c.execute(
+                    "UPDATE wake_pref SET webhook_url = NULL, webhook_secret = NULL"
+                    " WHERE participant = ?",
+                    (pid,),
+                )
+            c.execute("UPDATE wake_pref SET updated_at = ? WHERE participant = ?", (now, pid))
+            self._audit(actor, "wake.set", pid, "webhook" if webhook_url else "")
+        return secret
 
     def read(self, actor: Participant, cid: str, after: int = 0, limit: int = 100) -> list[Message]:
         conv = self._get_conversation(cid)

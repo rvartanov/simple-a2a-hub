@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
+from hub import mcp
 from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
 from hub.service import Forbidden, Hub, HubError, Invalid, NotFound
 
@@ -86,6 +87,13 @@ def _str(body: dict[str, Any], key: str, required: bool = True) -> Any:
         return None
     if not isinstance(value, str):
         raise Invalid(f"{key} must be a string")
+    return value
+
+
+def _strlist(body: dict[str, Any], key: str) -> list[str]:
+    value = body.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise Invalid(f"{key} must be a list of strings")
     return value
 
 
@@ -216,7 +224,56 @@ def _post(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -
         _enum(MessageKind, body.get("kind", "normal"), "kind"),
         reply_to=_str(body, "reply_to", required=False),
         assignee=_str(body, "assignee", required=False),
+        mentions=_strlist(body, "mentions"),
     )
+
+
+@route("GET", "/inbox")
+def _inbox(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return hub.inbox(actor)
+
+
+@route("POST", "/inbox/seen")
+def _seen(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    up_to = body.get("up_to")
+    if not isinstance(up_to, int) or isinstance(up_to, bool) or up_to < 0:
+        raise Invalid("up_to must be a whole number")
+    hub.mark_seen(actor, up_to)
+    return {"ok": True}
+
+
+@route("GET", "/wake")
+def _wake_get(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return hub.wake_settings(actor)
+
+
+def _set_wake(hub: Hub, actor: Participant, pid: str | None, body: dict[str, Any]) -> Any:
+    batch = body.get("batch_seconds")
+    if batch is not None and (not isinstance(batch, int) or isinstance(batch, bool)):
+        raise Invalid("batch_seconds must be a whole number")
+    secret = hub.set_wake(
+        actor,
+        pid,
+        scope=_str(body, "scope", required=False),
+        batch_seconds=batch,
+        webhook_url=_str(body, "webhook_url", required=False),
+        clear_webhook=body.get("clear_webhook") is True,
+    )
+    out = hub.wake_settings(actor, pid)
+    if secret:
+        out["webhook_secret"] = secret
+        out["note"] = "secret shown once; the receiver checks X-Hub-Signature with it"
+    return out
+
+
+@route("PUT", "/wake")
+def _wake_put(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return _set_wake(hub, actor, None, body)
+
+
+@route("PUT", "/participants/{}/wake")
+def _wake_other(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return _set_wake(hub, actor, a[0], body)
 
 
 @route("POST", "/messages/{}/status")
@@ -235,6 +292,7 @@ def _reply(
         200: "OK",
         400: "Bad Request",
         401: "Unauthorized",
+        202: "Accepted",
         403: "Forbidden",
         404: "Not Found",
         405: "Method Not Allowed",
@@ -430,8 +488,12 @@ def make_app(
                         hub.end_session(old_sid)
                     expired = f"{COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"
                     return _reply(start, 200, {"ok": True}, [("Set-Cookie", expired)])
+                if path == "/mcp":
+                    return _mcp(hub, environ, start, method, wait_poll=poll, slots=slots)
                 actor, recheck = _actor(hub, environ, method)
                 query = parse_qs(environ.get("QUERY_STRING", ""))
+                if path == "/v0/wait" and method == "GET":
+                    return _wait(hub, actor, recheck, query, start, poll, slots)
                 stream = _STREAM.match(path)
                 if stream and method == "GET":
                     cid = stream.group(1)
@@ -486,12 +548,102 @@ def make_app(
     return app
 
 
+def _wait(
+    hub: Hub,
+    actor: Participant,
+    recheck: Recheck,
+    query: dict[str, list[str]],
+    start: StartResponse,
+    poll: float,
+    slots: _StreamSlots,
+) -> Iterable[bytes]:
+    """Long poll: answer as soon as there is something for the caller, or after
+    ``timeout`` seconds (max 55) with an empty list."""
+    after = _int(query, "after", hub.last_seq()) if "after" in query else hub.last_seq()
+    scope = query.get("scope", ["direct"])[0]
+    timeout = min(max(_int(query, "timeout", 50), 1), 55)
+    if not slots.take(actor.id):
+        raise TooManyStreams("too many open waits")
+    try:
+        deadline = time.monotonic() + timeout
+        while True:
+            current = recheck(hub)
+            if current is None:
+                raise Unauthorized("credential no longer valid")
+            messages, cursor = hub.messages_for(current, after, scope)
+            if messages or time.monotonic() >= deadline:
+                return _reply(start, 200, {"messages": messages, "up_to": cursor})
+            after = cursor
+            time.sleep(poll)
+    finally:
+        slots.give_back(actor.id)
+
+
+def _mcp(
+    hub: Hub,
+    environ: Environ,
+    start: StartResponse,
+    method: str,
+    wait_poll: float,
+    slots: _StreamSlots,
+) -> Iterable[bytes]:
+    origin = environ.get("HTTP_ORIGIN")
+    host = environ.get("HTTP_HOST", "")
+    if origin is not None and origin.split("://", 1)[-1] != host:
+        # DNS rebinding guard: a browser page from elsewhere may not call us.
+        return _reply(
+            start, 403, {"jsonrpc": "2.0", "error": {"code": -32600, "message": "bad origin"}}
+        )
+    if method != "POST":
+        return _reply(start, 405, {"error": "method_not_allowed"}, [("Allow", "POST")])
+    auth = environ.get("HTTP_AUTHORIZATION", "")
+    if not auth.startswith("Bearer "):
+        raise Unauthorized("missing bearer token")
+    actor, recheck = _actor(hub, environ, method)
+    headers = {
+        k[5:].lower().replace("_", "-"): v for k, v in environ.items() if k.startswith("HTTP_")
+    }
+    body: Any
+    try:
+        body = _read_json(environ)
+    except HubError as e:
+        return _reply(
+            start, e.status, {"jsonrpc": "2.0", "error": {"code": -32700, "message": e.message}}
+        )
+    if not slots.take(actor.id):
+        raise TooManyStreams("too many open requests")
+    try:
+        status, payload = mcp.handle(hub, actor, recheck, headers, body, wait_poll)
+    finally:
+        slots.give_back(actor.id)
+    if payload is None:
+        start("202 Accepted", [("Content-Length", "0"), *_SECURITY_HEADERS])
+        return [b""]
+    return _reply(start, status, payload)
+
+
 _STREAM = re.compile(r"^/v0(?:/conversations/" + _ID + r")?/stream$")
 
 
 class _TooLarge(Invalid):
     status = 413
     code = "too_large"
+
+
+def _read_json(environ: Environ) -> Any:
+    try:
+        length = int(environ.get("CONTENT_LENGTH") or 0)
+    except ValueError:
+        raise Invalid("bad content length") from None
+    if length < 0:
+        raise Invalid("bad content length")
+    if length > MAX_BODY:
+        raise _TooLarge("request body is too large")
+    raw = environ["wsgi.input"].read(length) if length else b""
+    try:
+        return json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise Invalid("body is not valid JSON") from None
 
 
 def _read_body(environ: Environ) -> dict[str, Any]:

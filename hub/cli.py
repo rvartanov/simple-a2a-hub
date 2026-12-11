@@ -15,6 +15,7 @@ from pathlib import Path
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
+from hub import client, wake
 from hub.api import make_app
 from hub.model import Kind, Layer, Role
 from hub.service import LOCAL_OPERATOR, Hub, HubError
@@ -73,6 +74,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     s = sub.add_parser("serve", help="run the HTTP API")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8470)
+    s.add_argument("--no-webhooks", action="store_true", help="do not send webhook wake-ups")
+
+    w = sub.add_parser("webhook", help="set or clear a participant's webhook")
+    w.add_argument("name")
+    w.add_argument("--url")
+    w.add_argument("--clear", action="store_true")
+
+    for cmd, desc in (
+        ("wait", "client: wait for messages for you, print a short summary, exit"),
+        ("inbox", "client: print unread summary (for hooks); prints nothing when empty"),
+    ):
+        c = sub.add_parser(cmd, help=desc)
+        c.add_argument("--url", default=os.environ.get("HUB_URL", "http://127.0.0.1:8470"))
+        c.add_argument(
+            "--token-file",
+            default=os.environ.get("HUB_TOKEN_FILE"),
+            help="file holding the token (mode 0600)",
+        )
+        if cmd == "wait":
+            c.add_argument("--scope", choices=["direct", "all"], default="direct")
+            c.add_argument("--timeout", type=int, default=3600, help="give up after seconds")
+            c.add_argument("--state", help="file that remembers where we were")
 
     args = parser.parse_args(argv)
     try:
@@ -83,9 +106,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
+    if args.cmd in ("wait", "inbox"):
+        return client.run(args)
     if args.cmd == "serve":
         _hub(args.db).conn.close()  # create or migrate once, before serving
         app = make_app(lambda: _hub(args.db))
+        if not args.no_webhooks:
+            wake.start_thread(lambda: _hub(args.db))
         with make_server(
             args.host, args.port, app, server_class=_ThreadingServer, handler_class=_QuietHandler
         ) as server:
@@ -116,6 +143,14 @@ def _run(args: argparse.Namespace) -> int:
         print(token)
     elif args.cmd == "revoke":
         hub.revoke_token(op, args.token_id)
+    elif args.cmd == "webhook":
+        pid = hub.find_participant(args.name).id
+        if args.clear:
+            hub.set_wake(op, pid, clear_webhook=True)
+        elif args.url:
+            secret = hub.set_wake(op, pid, webhook_url=args.url)
+            print("webhook secret (shown once):", file=sys.stderr)
+            print(secret)
     elif args.cmd == "block":
         hub.set_active(op, hub.find_participant(args.name).id, False)
     hub.conn.close()
