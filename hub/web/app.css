@@ -192,3 +192,13 @@ form.stack { display: flex; flex-direction: column; gap: var(--space-2); }
   .hb-page { grid-template-columns: minmax(0, 1fr); }
   .hb-toc { display: none; }
 }
+.ov-later { position: relative; margin-inline-start: auto; }
+.ov-later > summary { list-style: none; cursor: pointer; }
+.ov-later > summary::-webkit-details-marker { display: none; }
+.ov-later-opts { position: absolute; inset-inline-end: 0; top: calc(100% + var(--space-1)); z-index: 3; display: flex;
+  flex-direction: column; gap: var(--space-1); padding: var(--space-2); background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius-m); box-shadow: var(--shadow-menu); white-space: nowrap; }
+.ov-flag { margin: 0 0 var(--space-2); color: var(--secondary); font-size: var(--type-secondary); }
+.ov-overdue { border-color: var(--warning); color: var(--ink); background: var(--warning-bg); }
+.ov-later-note { text-align: center; padding: var(--space-2); }
+@media (max-width: 800px) { .ov-later { margin-inline-start: 0; } .ov-later-opts { inset-inline-end: auto; inset-inline-start: 0; } }

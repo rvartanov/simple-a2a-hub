@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -369,6 +369,12 @@ CREATE TABLE attention_later (
     until       TEXT NOT NULL,
     PRIMARY KEY (participant, item)
 );
+""",
+    13: """
+-- "Later" never hides anything for good: remember when an item was first set
+-- aside, so the overview can show it again after a week.
+ALTER TABLE attention_later ADD COLUMN first_at TEXT;
+UPDATE attention_later SET first_at = until;
 """,
 }
 

@@ -92,9 +92,30 @@ def test_later_hides_until_the_morning(world: World) -> None:
     h.post(world.ops, dm.id, "ping")
     out = attention.act(h, world.advisor, f"conv:{dm.id}", "later")
     assert out["until"].startswith("2030-01-02T08:00")
-    assert _ids(world, world.advisor) == []
+    view = attention.overview(h, world.advisor)
+    assert view["items"] == [] and [i["id"] for i in view["later"]] == [f"conv:{dm.id}"]
+    assert view["later"][0]["until"].startswith("2030-01-02T08:00")  # never hidden, only set aside
     world.clock.advance(hours=21)
     assert _ids(world, world.advisor) == [f"conv:{dm.id}"]
+
+
+def test_later_for_a_week_then_back_and_never_longer_than_a_week(world: World) -> None:
+    h = world.hub
+    dm = h.start_conversation(world.ops, "tech", Visibility.PRIVATE, "dm", [world.advisor.id])
+    h.post(world.ops, dm.id, "ping")
+    item = f"conv:{dm.id}"
+    out = attention.act(h, world.advisor, item, "later", when="week")
+    assert out["until"].startswith("2030-01-08T08:00")
+    attention.act(h, world.advisor, item, "back")
+    assert _ids(world, world.advisor) == [item]
+    attention.act(h, world.advisor, item, "later")
+    world.clock.advance(days=8)
+    view = attention.overview(h, world.advisor)
+    assert view["items"][0]["id"] == item and "later_since" in view["items"][0]
+    with pytest.raises(Invalid, match="week"):
+        attention.act(h, world.advisor, item, "later")
+    with pytest.raises(Invalid):
+        attention.act(h, world.advisor, item, "later", when="never")
 
 
 def test_bad_items_and_actions(world: World) -> None:

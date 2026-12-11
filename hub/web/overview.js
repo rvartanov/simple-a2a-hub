@@ -89,8 +89,9 @@ export function initOverview(ctx) {
     }
     card.querySelectorAll("button").forEach((b) => { b.disabled = true; });
     try {
-      await api("POST", "/v0/attention/act", { item: item.id, action, ...(item.url ? { seen: item.url } : {}) });
-      status.textContent = t(`ov-did-${action}`);
+      const [verb, when] = action.split(":");
+      await api("POST", "/v0/attention/act", { item: item.id, action: verb, ...(when ? { when } : {}), ...(item.url && verb === "approve" ? { seen: item.url } : {}) });
+      status.textContent = t(`ov-did-${action.replace(":", "-")}`);
       card.classList.add("ov-done");
       setTimeout(refresh, 900);
     } catch (err) {
@@ -114,6 +115,7 @@ export function initOverview(ctx) {
     const body = el("div", null, "ov-body");
     const meta = el("p", null, "ov-meta");
     meta.append(el("span", label(item), "ov-kind"), el("span", ` · ${name(item.from)} · ${formatDateTime(item.at)}`));
+    if (item.later_overdue) meta.prepend(el("span", t("ov-overdue"), "badge ov-overdue"), " ");
     body.append(meta, el("h3", title(item), "ov-title"));
     if (item.type === "proposal") {
       if (item.detail) body.append(el("p", `${t("ov-why")}: ${item.detail}`, "ov-detail"));
@@ -132,9 +134,19 @@ export function initOverview(ctx) {
     item.actions.forEach((a, i) => row.append(button(t(words[a] || a), i === 0, () => act(item, a, li))));
     if (item.type === "proposal") row.append(button(t("ov-view-full"), false, () => act(item, "view", li)));
     if (item.conversation && !item.actions.includes("open")) row.append(button(t("ov-open"), false, () => act(item, "open", li)));
-    const later = button(t("ov-later"), false, () => act(item, "later", li));
-    later.classList.add("ov-later");
-    row.append(later);
+    if (item.until) {
+      // Set aside: say when it comes back, and offer to bring it back now.
+      body.append(el("p", `${t("ov-back-at")} ${formatDateTime(item.until)}`, "ov-flag"));
+      row.replaceChildren(button(t("ov-back-now"), true, () => act(item, "back", li)));
+    } else if (!item.later_overdue) {
+      const later = el("details", null, "ov-later");
+      later.append(el("summary", t("ov-later"), "ds-btn"));
+      const opts = el("div", null, "ov-later-opts");
+      opts.append(button(t("ov-later-tomorrow"), false, () => act(item, "later:tomorrow", li)),
+        button(t("ov-later-week"), false, () => act(item, "later:week", li)));
+      later.append(opts);
+      row.append(later);
+    }
     body.append(row, el("p", "", "ov-status"));
     body.lastChild.setAttribute("role", "status");
     li.append(icon, body);
@@ -149,8 +161,8 @@ export function initOverview(ctx) {
     $("ov-sub").textContent = data.total ? t("ov-sub-n").replace("{n}", data.total) : t("ov-sub-0");
     const chips = $("ov-filters");
     chips.replaceChildren();
-    for (const k of ["all", "decide", "mention", "task", "waiting"]) {
-      const n = k === "all" ? data.total : data.counts[k];
+    for (const k of ["all", "decide", "mention", "task", "waiting", "later"]) {
+      const n = k === "all" ? data.total : k === "later" ? data.later.length : data.counts[k];
       if (k !== "all" && !n) continue;
       const b = el("button", `${t(`ov-f-${k}`)} ${n}`, "ds-btn ov-chip");
       b.type = "button";
@@ -160,9 +172,18 @@ export function initOverview(ctx) {
     }
     const list = $("ov-items");
     list.replaceChildren();
-    const items = data.items.filter((i) => filter === "all" || i.kind === filter);
+    if (filter === "later" && !data.later.length) filter = "all";
+    const items = filter === "later" ? data.later : data.items.filter((i) => filter === "all" || i.kind === filter);
     for (const item of items) list.append(card(item));
     if (!items.length) list.append(el("li", t("ov-empty"), "ov-empty"));
+    if (filter === "all" && data.later.length) {
+      const note = el("li", null, "ov-later-note");
+      const b = el("button", fill("ov-later-n", { n: data.later.length }), "ds-link-btn");
+      b.type = "button";
+      b.addEventListener("click", () => { filter = "later"; render(); });
+      note.append(b);
+      list.append(note);
+    }
     const unread = $("ov-unread");
     unread.replaceChildren();
     for (const u of data.unread) {
