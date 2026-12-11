@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import difflib
 import re
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -45,12 +45,20 @@ def _trusted_human(actor: Participant) -> bool:
     )
 
 
-def _later(hub: Hub, actor: Participant) -> set[str]:
-    now = _now(hub.clock)
+LATER_MAX_DAYS = 7  # after a week of "later" an item stays on top
+LATER_WHEN = ("tomorrow", "week")
+
+
+def _later(hub: Hub, actor: Participant) -> dict[str, dict[str, str]]:
     rows = hub.conn.execute(
-        "SELECT item FROM attention_later WHERE participant = ? AND until > ?", (actor.id, now)
+        "SELECT item, until, first_at FROM attention_later WHERE participant = ?", (actor.id,)
     ).fetchall()
-    return {r["item"] for r in rows}
+    return {r["item"]: {"until": r["until"], "first_at": r["first_at"] or r["until"]} for r in rows}
+
+
+def _too_long(hub: Hub, first_at: str) -> bool:
+    cutoff = (hub.clock() - timedelta(days=LATER_MAX_DAYS)).astimezone(UTC)
+    return first_at < cutoff.strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def _read_marks(hub: Hub, actor: Participant) -> dict[str, int]:
@@ -248,15 +256,43 @@ def overview(hub: Hub, actor: Participant) -> dict[str, Any]:
                 }
             )
 
-    later = _later(hub, actor)
-    items = [i for i in items if i["id"] not in later]
+    # "Later" sets an item aside until a moment, never for good: it is listed
+    # under later, comes back on its own, and after a week it stays on top.
+    marks_later = _later(hub, actor)
+    now = _now(hub.clock)
+    current = {i["id"] for i in items}
+    gone = [k for k in marks_later if k not in current]
+    if gone:
+        with hub._tx() as c:
+            c.executemany(
+                "DELETE FROM attention_later WHERE participant = ? AND item = ?",
+                [(actor.id, k) for k in gone],
+            )
+    later: list[dict[str, Any]] = []
+    shown: list[dict[str, Any]] = []
+    for i in items:
+        mark = marks_later.get(i["id"])
+        if mark and _too_long(hub, mark["first_at"]):
+            i["later_since"] = mark["first_at"]
+            i["later_overdue"] = True
+            shown.append(i)
+        elif mark and mark["until"] > now:
+            later.append({**i, "until": mark["until"], "later_since": mark["first_at"]})
+        else:
+            if mark:
+                i["later_since"] = mark["first_at"]
+            shown.append(i)
+    items = shown
     items.sort(key=lambda i: i["at"], reverse=True)
     items.sort(key=lambda i: _KIND_ORDER[i["kind"]])
+    items.sort(key=lambda i: not i.get("later_overdue"))
+    later.sort(key=lambda i: i["until"])
     counts = {k: sum(1 for i in items if i["kind"] == k) for k in _KIND_ORDER}
     return {
         "total": len(items),
         "counts": counts,
         "items": items,
+        "later": later,
         "unread": unread,
         "unread_total": sum(u["count"] for u in unread),
     }
@@ -280,30 +316,50 @@ def mark_read(hub: Hub, actor: Participant, cid: str, up_to: int | None = None) 
         )
 
 
-def _next_morning(hub: Hub) -> str:
+def _next_morning(hub: Hub, days: int = 1) -> str:
+    """08:00 local on the next morning, or ``days`` mornings from now."""
     local = hub.clock().astimezone(wake._tz())
     morning = datetime.combine(local.date(), time(8, 0), tzinfo=local.tzinfo)
     if morning <= local:
         morning += timedelta(days=1)
+    morning += timedelta(days=days - 1)
     return _now(lambda: morning)
 
 
 def act(
-    hub: Hub, actor: Participant, item: str, action: str, seen: str | None = None
+    hub: Hub,
+    actor: Participant,
+    item: str,
+    action: str,
+    seen: str | None = None,
+    when: str | None = None,
 ) -> dict[str, Any]:
     """Carry out one action on an overview item, with the actor's own rights."""
     kind, _, ref = item.partition(":")
     if kind not in ("proposal", "route", "conv", "task", "waiting") or not ref or len(item) > 200:
         raise Invalid("item is like proposal:<id>")
     if action == "later":
-        until = _next_morning(hub)
+        when = when or "tomorrow"
+        if when not in LATER_WHEN:
+            raise Invalid("when is tomorrow or week")
+        mark = _later(hub, actor).get(item)
+        if mark and _too_long(hub, mark["first_at"]):
+            raise Invalid("this has waited a week already; decide on it, it cannot go later again")
+        until = _next_morning(hub, 7 if when == "week" else 1)
         with hub._tx() as c:
             c.execute(
-                "INSERT INTO attention_later (participant, item, until) VALUES (?, ?, ?)"
+                "INSERT INTO attention_later (participant, item, until, first_at)"
+                " VALUES (?, ?, ?, ?)"
                 " ON CONFLICT (participant, item) DO UPDATE SET until = excluded.until",
-                (actor.id, item, until),
+                (actor.id, item, until, _now(hub.clock)),
             )
         return {"ok": True, "until": until}
+    if action == "back":
+        with hub._tx() as c:
+            c.execute(
+                "DELETE FROM attention_later WHERE participant = ? AND item = ?", (actor.id, item)
+            )
+        return {"ok": True}
     if kind == "proposal" and action in ("accept", "reject"):
         return handbook.review(hub, actor, ref, action)
     if kind == "route" and action == "approve":

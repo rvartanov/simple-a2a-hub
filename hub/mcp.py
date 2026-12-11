@@ -457,7 +457,8 @@ TOOLS: list[dict[str, Any]] = [
         "name": "hub_attention_act",
         "description": (
             "Do one action on an item from hub_attention: accept, reject, approve, refuse, read, "
-            "done, close or later (hide until 08:00). Uses your own rights."
+            "done, close, later (set aside until tomorrow or next week 08:00; listed under later, "
+            "after a week it stays on top) or back. Uses your own rights."
         ),
         "inputSchema": {
             "type": "object",
@@ -466,6 +467,7 @@ TOOLS: list[dict[str, Any]] = [
                 "item": _s("item id from hub_attention, like proposal:<id>"),
                 "action": _s("one of the item's actions, or later"),
                 "seen": _s("for approve on a route: the url you checked"),
+                "when": _s("for later: tomorrow (08:00, default) or week; back undoes later"),
             },
         },
     },
@@ -739,7 +741,7 @@ def _call_tool(
     if name == "hub_attention_act":
         return attention.act(
             hub, actor, _arg(args, "item", str), _arg(args, "action", str),
-            _arg(args, "seen", str, False),
+            _arg(args, "seen", str, False), _arg(args, "when", str, False),
         )  # fmt: skip
     raise McpError(INVALID_PARAMS, f"unknown tool {name}")
 

@@ -547,6 +547,7 @@ def _attention_act(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str
         _str(body, "item"),
         _str(body, "action"),
         _str(body, "seen", required=False),
+        _str(body, "when", required=False),
     )
 
 
