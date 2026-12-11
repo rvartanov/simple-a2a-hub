@@ -1,0 +1,305 @@
+"""HTTP API (WSGI, JSON). Every request needs ``Authorization: Bearer <token>``.
+
+Routes (all under /v0):
+
+    GET  /me
+    GET  /domains
+    POST /domains                                  {"name"}
+    PUT  /domains/{domain}/access/{participant}    {"layer": "view|advise|manage|none"}
+    POST /participants                             {"name", "kind", "role"?}
+    POST /participants/{id}/tokens                 {"label", "days"?}
+    POST /participants/{id}/block | /unblock
+    DELETE /tokens/{id}
+    GET  /conversations
+    POST /conversations                            {"domain", "visibility", "title", "members"?}
+    GET  /conversations/{id}/members
+    POST /conversations/{id}/members               {"participant"}
+    GET  /conversations/{id}/messages?after=&limit=
+    POST /conversations/{id}/messages              {"text", "kind"?, "reply_to"?, "assignee"?}
+    POST /messages/{id}/status                     {"status"}
+    GET  /health                                   (no token)
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from collections.abc import Callable, Iterable
+from dataclasses import asdict
+from enum import Enum
+from typing import Any
+from urllib.parse import parse_qs
+
+from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
+from hub.service import Forbidden, Hub, HubError, Invalid, NotFound
+
+MAX_BODY = 64 * 1024
+
+StartResponse = Callable[[str, list[tuple[str, str]]], Any]
+Environ = dict[str, Any]
+
+
+class Unauthorized(HubError):
+    status = 401
+    code = "unauthorized"
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_jsonable(v) for v in value]
+    if hasattr(value, "__dataclass_fields__"):
+        return _jsonable(asdict(value))
+    return value
+
+
+def _enum(cls: type[Enum], value: Any, what: str) -> Any:
+    try:
+        return cls(value)
+    except ValueError:
+        raise Invalid(f"unknown {what}") from None
+
+
+def _layer(value: Any) -> Layer:
+    names = {"none": Layer.NONE, "view": Layer.VIEW, "advise": Layer.ADVISE, "manage": Layer.MANAGE}
+    if not isinstance(value, str) or value not in names:
+        raise Invalid("layer is one of none, view, advise, manage")
+    return names[value]
+
+
+def _str(body: dict[str, Any], key: str, required: bool = True) -> Any:
+    value = body.get(key)
+    if value is None and not required:
+        return None
+    if not isinstance(value, str):
+        raise Invalid(f"{key} must be a string")
+    return value
+
+
+Handler = Callable[[Hub, Participant, dict[str, Any], dict[str, list[str]], tuple[str, ...]], Any]
+_ROUTES: list[tuple[str, re.Pattern[str], Handler]] = []
+_ID = r"([A-Za-z0-9_\-]{1,64})"
+
+
+def route(method: str, pattern: str) -> Callable[[Handler], Handler]:
+    def register(fn: Handler) -> Handler:
+        _ROUTES.append((method, re.compile("^/v0" + pattern.replace("{}", _ID) + "$"), fn))
+        return fn
+
+    return register
+
+
+@route("GET", "/me")
+def _me(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return hub.me(actor)
+
+
+@route("GET", "/domains")
+def _domains(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return hub.list_domains(actor)
+
+
+@route("POST", "/domains")
+def _create_domain(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    hub.create_domain(actor, _str(body, "name"))
+    return {"ok": True}
+
+
+@route("PUT", "/domains/{}/access/{}")
+def _grant(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    hub.grant(actor, a[0], a[1], _layer(body.get("layer")))
+    return {"ok": True}
+
+
+@route("POST", "/participants")
+def _create_participant(hub: Hub, actor: Participant, body: Any, q: Any, a: Any) -> Any:
+    role = _enum(Role, body.get("role", "member"), "role")
+    p = hub.create_participant(
+        actor, _str(body, "name"), _enum(Kind, body.get("kind"), "kind"), role
+    )
+    return p
+
+
+@route("POST", "/participants/{}/tokens")
+def _issue(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    days = body.get("days", 90)
+    if days is not None and (not isinstance(days, int) or isinstance(days, bool)):
+        raise Invalid("days must be a whole number or null")
+    tid, token = hub.issue_token(actor, a[0], _str(body, "label"), days)
+    return {"id": tid, "token": token, "note": "shown once; store it in the secrets service"}
+
+
+@route("POST", "/participants/{}/block")
+def _block(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    hub.set_active(actor, a[0], False)
+    return {"ok": True}
+
+
+@route("POST", "/participants/{}/unblock")
+def _unblock(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    hub.set_active(actor, a[0], True)
+    return {"ok": True}
+
+
+@route("DELETE", "/tokens/{}")
+def _revoke(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    hub.revoke_token(actor, a[0])
+    return {"ok": True}
+
+
+@route("GET", "/conversations")
+def _conversations(hub: Hub, actor: Participant, body: Any, q: Any, a: Any) -> Any:
+    return hub.list_conversations(actor)
+
+
+@route("POST", "/conversations")
+def _start(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    members = body.get("members", [])
+    if not isinstance(members, list) or not all(isinstance(m, str) for m in members):
+        raise Invalid("members must be a list of participant ids")
+    return hub.start_conversation(
+        actor,
+        _str(body, "domain"),
+        _enum(Visibility, body.get("visibility"), "visibility"),
+        _str(body, "title"),
+        members,
+    )
+
+
+@route("GET", "/conversations/{}/members")
+def _members(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return hub.members(actor, a[0])
+
+
+@route("POST", "/conversations/{}/members")
+def _invite(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    hub.invite(actor, a[0], _str(body, "participant"))
+    return {"ok": True}
+
+
+def _int(q: dict[str, list[str]], key: str, default: int) -> int:
+    raw = q.get(key, [str(default)])[0]
+    if not (raw.isascii() and raw.isdigit()) or len(raw) > 15:
+        raise Invalid(f"{key} must be a whole number")
+    return int(raw)
+
+
+@route("GET", "/conversations/{}/messages")
+def _read(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return hub.read(actor, a[0], after=_int(q, "after", 0), limit=_int(q, "limit", 100))
+
+
+@route("POST", "/conversations/{}/messages")
+def _post(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return hub.post(
+        actor,
+        a[0],
+        _str(body, "text"),
+        _enum(MessageKind, body.get("kind", "normal"), "kind"),
+        reply_to=_str(body, "reply_to", required=False),
+        assignee=_str(body, "assignee", required=False),
+    )
+
+
+@route("POST", "/messages/{}/status")
+def _status(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    hub.set_task_status(actor, a[0], _enum(TaskStatus, body.get("status"), "status"))
+    return {"ok": True}
+
+
+def _reply(start: StartResponse, status: int, payload: Any) -> Iterable[bytes]:
+    reasons = {
+        200: "OK",
+        400: "Bad Request",
+        401: "Unauthorized",
+        403: "Forbidden",
+        404: "Not Found",
+        405: "Method Not Allowed",
+        409: "Conflict",
+        413: "Payload Too Large",
+        429: "Too Many Requests",
+        500: "Internal Server Error",
+    }
+    data = json.dumps(_jsonable(payload), ensure_ascii=False).encode("utf-8")
+    start(
+        f"{status} {reasons.get(status, '')}",
+        [
+            ("Content-Type", "application/json; charset=utf-8"),
+            ("Content-Length", str(len(data))),
+            ("Cache-Control", "no-store"),
+            ("X-Content-Type-Options", "nosniff"),
+        ],
+    )
+    return [data]
+
+
+def make_app(hub_factory: Callable[[], Hub]) -> Callable[[Environ, StartResponse], Iterable[bytes]]:
+    """Build the WSGI app. ``hub_factory`` gives a Hub per request (own connection)."""
+
+    def app(environ: Environ, start: StartResponse) -> Iterable[bytes]:
+        method = environ.get("REQUEST_METHOD", "GET")
+        path = environ.get("PATH_INFO", "")
+        if path == "/v0/health" and method == "GET":
+            return _reply(start, 200, {"ok": True})
+        try:
+            auth = environ.get("HTTP_AUTHORIZATION", "")
+            if not auth.startswith("Bearer "):
+                raise Unauthorized("missing bearer token")
+            hub = hub_factory()
+            try:
+                actor = hub.authenticate(auth[len("Bearer ") :].strip())
+                if actor is None:
+                    raise Unauthorized("unknown, expired or revoked token")
+                for m, pattern, handler in _ROUTES:
+                    match = pattern.match(path)
+                    if match and m == method:
+                        body = _read_body(environ) if method in ("POST", "PUT") else {}
+                        query = parse_qs(environ.get("QUERY_STRING", ""))
+                        return _reply(start, 200, handler(hub, actor, body, query, match.groups()))
+                if any(p.match(path) for _, p, _ in _ROUTES):
+                    return _reply(start, 405, {"error": "method_not_allowed"})
+                raise NotFound("no such route")
+            finally:
+                hub.conn.close()
+        except HubError as e:
+            return _reply(start, e.status, {"error": e.code, "message": e.message})
+        except sqlite3.Error:
+            return _reply(start, 500, {"error": "storage"})
+        except Exception:
+            # Never send a traceback; the details stay out of the response.
+            return _reply(start, 500, {"error": "internal"})
+
+    return app
+
+
+class _TooLarge(Invalid):
+    status = 413
+    code = "too_large"
+
+
+def _read_body(environ: Environ) -> dict[str, Any]:
+    try:
+        length = int(environ.get("CONTENT_LENGTH") or 0)
+    except ValueError:
+        raise Invalid("bad content length") from None
+    if length < 0:
+        raise Invalid("bad content length")
+    if length > MAX_BODY:
+        raise _TooLarge("request body is too large")
+    raw = environ["wsgi.input"].read(length) if length else b""
+    if not raw:
+        return {}
+    try:
+        body = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise Invalid("body is not valid JSON") from None
+    if not isinstance(body, dict):
+        raise Invalid("body must be a JSON object")
+    return body
+
+
+__all__ = ["Forbidden", "make_app"]

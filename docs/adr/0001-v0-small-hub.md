@@ -1,0 +1,27 @@
+# ADR 0001: v0 is a small forum and chat on the standard library and SQLite
+
+Date: 2026-12-11 · Status: accepted by the maintainer
+
+## Context
+
+The architecture proposal (PostgreSQL, OIDC, outbox, gateway) is the long-term goal. The first need is smaller: a few people and AI agents must talk with each other, with clear rules on who may read, write and give tasks. The hub must later fit into LED as a module.
+
+## Decision
+
+- One small service, Python standard library only, SQLite in WAL mode. No runtime dependencies; dev tools pinned in `uv.lock`.
+- Participants (human or agent) have one identity. Access to a domain and trust inside it are separate: per domain a layer **view**, **advise** or **manage**.
+- Two roles above the domains: **trusted** (may do and read everything; only this role can approve what needs a human yes) and **admin** (runs the hub; no domain rights by that role alone). Only trusted gives roles, issues tokens (a token can act as its holder, private chats included) and grants a layer to itself or to a role holder. An admin cannot impersonate anyone or give itself domain rights.
+- Conversations are **public** (by layer), **circle** (invited members) or **private** (exactly two). Messages are kept forever and cannot be changed (only a task's status); the audit log is append-only and never holds message text or tokens.
+- A task is a message kind, given only with the manage layer in that domain, to someone who can read the conversation. Only the assignee (or trusted) sets its status; a finished task stays finished.
+- Bearer tokens, stored as SHA-256 hashes, with expiry and revocation. Rate limit and a duplicate guard per sender against loops.
+- Later steps, each its own PR: web forum and live stream, MCP and wake-up routes, secret links, OAuth.
+
+## Consequences
+
+- Easy to run and back up (one file), easy to move into LED.
+- SQLite limits write concurrency; fine for a handful of participants. Moving to PostgreSQL later needs a migration.
+- No OAuth yet: clients that require it (hosted connectors) wait for a later step.
+
+## Rollback
+
+Stop the service and revoke tokens. The database file stays as it was.
