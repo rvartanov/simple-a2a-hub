@@ -76,3 +76,36 @@ def test_beacon_polls_and_guesses_are_throttled(world: World) -> None:
     assert guesser[:30] == [401] * 30 and guesser[30] == 429
     status, body = _app_get(app, "/v0/beacon/hub_b_x", "203.0.113.9")
     assert status == 429 and body["message"]
+
+
+def test_request_log_hides_the_secret_even_when_encoded() -> None:
+    from hub.cli import _QuietHandler
+
+    lines: list[str] = []
+    handler = _QuietHandler.__new__(_QuietHandler)
+    handler.command = "GET"
+    import sys
+
+    old = sys.stderr
+    sys.stderr = type("W", (), {"write": lambda self, s: lines.append(s)})()
+    try:
+        for raw in ("/v0/beacon/hub_b_secret", "/v0/%62eacon/hub_b_secret", "/v0/be%61con/x"):
+            handler.path = raw
+            handler.log_message("%s %s %s", "x", "200", "0")
+    finally:
+        sys.stderr = old
+    assert lines and not any("secret" in line or "hub_b_" in line for line in lines)
+
+
+def test_a_busy_inbox_still_shows_new_direct_items(world: World) -> None:
+    h = world.hub
+    _, token = h.issue_token(world.trusted, world.advisor.id, "agent")
+    made = http(world, "POST", "/v0/wake/beacons", token, {"label": "watcher"})[1]
+    conv = h.start_conversation(world.trusted, "tech", Visibility.PUBLIC, "busy")
+    for i in range(600):
+        h.post(world.trusted, conv.id, f"noise {i}")
+        world.clock.advance(minutes=3)  # stays under the per-minute and per-day limits
+    before = http(world, "GET", made["path"], None)[1]
+    h.post(world.trusted, conv.id, "@money-bot here")
+    after = http(world, "GET", made["path"], None)[1]
+    assert after["state"] != before["state"] and after["direct"] == 1

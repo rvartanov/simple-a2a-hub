@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from datetime import UTC, timedelta
 from typing import Any
 
 from hub.model import Participant
@@ -88,7 +89,8 @@ def state(hub: Hub, secret: str) -> dict[str, Any] | None:
     if not secret.startswith(PREFIX) or len(secret) > 100:
         return None
     row = hub.conn.execute(
-        "SELECT id, participant FROM wake_beacon WHERE hash = ? AND revoked_at IS NULL",
+        "SELECT id, participant, last_used_at FROM wake_beacon"
+        " WHERE hash = ? AND revoked_at IS NULL",
         (token_hash(secret),),
     ).fetchone()
     if row is None:
@@ -96,12 +98,33 @@ def state(hub: Hub, secret: str) -> dict[str, Any] | None:
     owner = hub._get_participant(row["participant"])
     if not owner.active:
         return None
-    box = hub.inbox(owner)
-    direct, _ = hub.messages_for(owner, int(box["seen"]), "direct", limit=500)
-    last = max((m.seq for m in direct), default=0)
-    raw = f"{row['id']}:{box['seen']}:{last}:{box['direct']}".encode()
-    with hub._tx() as c:
-        c.execute(
-            "UPDATE wake_beacon SET last_used_at = ? WHERE id = ?", (_now(hub.clock), row["id"])
-        )
-    return {"state": hashlib.sha256(raw).hexdigest()[:16], "direct": int(box["direct"])}
+    row_seen = hub.conn.execute(
+        "SELECT seq FROM inbox_seen WHERE participant = ?", (owner.id,)
+    ).fetchone()
+    seen = int(row_seen["seq"]) if row_seen else 0
+    # Walk every unread message, page by page, so a busy inbox still shows a
+    # new direct item (only the count and the last seq are kept).
+    direct, last, cursor, end = 0, 0, seen, hub.last_seq()
+    convs: dict[str, Any] = {}
+    while cursor < end:
+        messages, nxt = hub.messages_since(owner, cursor, limit=500)
+        for m in messages:
+            if m.sender == owner.id:
+                continue
+            conv = convs.setdefault(m.conversation, hub._get_conversation(m.conversation))
+            if hub.is_direct(owner, m, conv):
+                direct += 1
+                last = m.seq
+        if nxt <= cursor:
+            break
+        cursor = nxt
+    raw = f"{row['id']}:{seen}:{last}:{direct}".encode()
+    # Note use at most hourly: a poll must not take the write lock every time.
+    hour_ago = (hub.clock() - timedelta(hours=1)).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    if not row["last_used_at"] or row["last_used_at"] < hour_ago:
+        with hub._tx() as c:
+            c.execute(
+                "UPDATE wake_beacon SET last_used_at = ? WHERE id = ?",
+                (_now(hub.clock), row["id"]),
+            )
+    return {"state": hashlib.sha256(raw).hexdigest()[:16], "direct": direct}
