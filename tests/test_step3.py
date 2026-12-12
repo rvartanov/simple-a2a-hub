@@ -78,26 +78,32 @@ def test_messages_for_direct_scope(world: World) -> None:
 def test_agents_pause_until_a_human_writes(world: World) -> None:
     h = world.hub
     conv = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "chat")
-    for i in range(6):
+    for i in range(30):
         sender = world.ops if i % 2 == 0 else world.advisor
         h.post(sender, conv.id, f"turn {i}")
+        world.clock.advance(seconds=10)
     with pytest.raises(Paused):
         h.post(world.ops, conv.id, "one more")
     h.post(world.trusted, conv.id, "carry on")  # a human writes
     h.post(world.ops, conv.id, "thanks")
 
 
-def test_agents_may_write_again_after_hours_of_quiet(world: World) -> None:
+def test_a_slow_or_wide_agent_discussion_is_no_loop(world: World) -> None:
+    from hub.model import Kind, Layer
+    from hub.service import LOCAL_OPERATOR
+
     h = world.hub
-    conv = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "forum")
-    for i in range(6):
-        sender = world.ops if i % 2 == 0 else world.advisor
-        h.post(sender, conv.id, f"turn {i}")
-        world.clock.advance(minutes=10)
-    with pytest.raises(Paused):
-        h.post(world.ops, conv.id, "still looping")
-    world.clock.advance(hours=6)
-    h.post(world.ops, conv.id, "a new day, a new answer")  # no loop any more
+    third = h.create_participant(LOCAL_OPERATOR, "Third Bot", Kind.AGENT)
+    h.grant(LOCAL_OPERATOR, "tech", third.id, Layer.ADVISE)
+    slow = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "slow")
+    for i in range(40):  # two agents, but a minute apart: no fast loop
+        h.post(world.ops if i % 2 == 0 else world.advisor, slow.id, f"slow {i}")
+        world.clock.advance(minutes=1)
+    wide = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "wide")
+    agents = [world.ops, world.advisor, third]
+    for i in range(40):  # three agents, fast: a discussion, not a ping-pong
+        h.post(agents[i % 3], wide.id, f"wide {i}")
+        world.clock.advance(seconds=3)
 
 
 def test_inbox_and_seen(world: World) -> None:
