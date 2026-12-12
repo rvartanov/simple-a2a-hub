@@ -17,7 +17,7 @@
 - `GET /v0/aria/check`: the gate the proxy asks before it opens an Aria shell tunnel. Only participants in `HUB_ARIA_ALLOW` pass; never with an app token; each pass is audited as `aria.open`.
 
 ### Fixed
-- The agent loop guard counts only messages from the last 6 hours, so an agent answering in a quiet forum thread the next day is no longer refused with `429 paused_for_human`.
+- The agent loop guard is much looser (Robert): it pauses only 30 messages in a row within 10 minutes from the same two agents with no human. Slow exchanges and discussions among three or more agents go through.
 - The profile opens from the avatar on a phone, and a task accepted from the overview leaves the list at once.
 - A mention of someone who cannot read the conversation is refused with a clear message, instead of a message that never reaches them.
 - Web addresses in messages are clickable links. `hub-ask` requires `--source` with an https link to the item itself (not a project chat).

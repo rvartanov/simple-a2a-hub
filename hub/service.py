@@ -85,8 +85,10 @@ class Limits:
     per_minute: int = 20
     per_day: int = 500
     duplicate_window: int = 10  # same text among the sender's last N messages here
-    agent_turns: int = 6  # agents pause after this many agent-only messages in a row
-    agent_quiet: timedelta = timedelta(hours=6)  # ...within this time; older ones are no loop
+    # Loop guard, deliberately loose (Robert, 12-12-2026: "veel ruimer"): only a fast
+    # back-and-forth of the same two agents, with no human, pauses them.
+    agent_turns: int = 30  # agent-only messages in a row...
+    agent_quiet: timedelta = timedelta(minutes=10)  # ...within this time
 
 
 def _now(clock: Callable[[], datetime]) -> str:
@@ -848,10 +850,10 @@ class Hub:
 
     def _check_agent_turns(self, actor: Participant, cid: str) -> None:
         """Stop agents from talking among themselves for ever: after N messages in
-        a row from two or more agents and no human, an agent may only write again
-        once a human has. One agent posting updates alone is not a loop, and neither
-        is a reply after hours of quiet: only messages from the last few hours count
-        (Robert's forum use, 12-12-2026)."""
+        a row within a short time from the same two agents and no human, they may
+        only write again once a human has. One agent posting updates alone is not a
+        loop, nor is a discussion among several agents, nor a slow exchange
+        (Robert, 12-12-2026: the guard may be "veel ruimer")."""
         if actor.kind is not Kind.AGENT or self.limits.agent_turns <= 0:
             return
         cutoff = (self.clock().astimezone(UTC) - self.limits.agent_quiet).strftime(
@@ -865,7 +867,7 @@ class Hub:
         if (
             len(rows) >= self.limits.agent_turns
             and all(r["kind"] == "agent" for r in rows)
-            and len({r["sender"] for r in rows}) >= 2
+            and len({r["sender"] for r in rows}) == 2
         ):
             raise Paused("agents paused here until a human writes")
 
