@@ -87,6 +87,19 @@ def test_agents_pause_until_a_human_writes(world: World) -> None:
     h.post(world.ops, conv.id, "thanks")
 
 
+def test_agents_may_write_again_after_hours_of_quiet(world: World) -> None:
+    h = world.hub
+    conv = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "forum")
+    for i in range(6):
+        sender = world.ops if i % 2 == 0 else world.advisor
+        h.post(sender, conv.id, f"turn {i}")
+        world.clock.advance(minutes=10)
+    with pytest.raises(Paused):
+        h.post(world.ops, conv.id, "still looping")
+    world.clock.advance(hours=6)
+    h.post(world.ops, conv.id, "a new day, a new answer")  # no loop any more
+
+
 def test_inbox_and_seen(world: World) -> None:
     h = world.hub
     conv = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "x")

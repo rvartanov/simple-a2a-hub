@@ -86,6 +86,7 @@ class Limits:
     per_day: int = 500
     duplicate_window: int = 10  # same text among the sender's last N messages here
     agent_turns: int = 6  # agents pause after this many agent-only messages in a row
+    agent_quiet: timedelta = timedelta(hours=6)  # ...within this time; older ones are no loop
 
 
 def _now(clock: Callable[[], datetime]) -> str:
@@ -848,13 +849,18 @@ class Hub:
     def _check_agent_turns(self, actor: Participant, cid: str) -> None:
         """Stop agents from talking among themselves for ever: after N messages in
         a row from two or more agents and no human, an agent may only write again
-        once a human has. One agent posting updates alone is not a loop."""
+        once a human has. One agent posting updates alone is not a loop, and neither
+        is a reply after hours of quiet: only messages from the last few hours count
+        (Robert's forum use, 12-12-2026)."""
         if actor.kind is not Kind.AGENT or self.limits.agent_turns <= 0:
             return
+        cutoff = (self.clock().astimezone(UTC) - self.limits.agent_quiet).strftime(
+            "%Y-%m-%dT%H:%M:%S.%fZ"
+        )
         rows = self.conn.execute(
             "SELECT p.kind, m.sender FROM message m JOIN participant p ON p.id = m.sender "
-            "WHERE m.conversation = ? ORDER BY m.seq DESC LIMIT ?",
-            (cid, self.limits.agent_turns),
+            "WHERE m.conversation = ? AND m.created_at > ? ORDER BY m.seq DESC LIMIT ?",
+            (cid, cutoff, self.limits.agent_turns),
         ).fetchall()
         if (
             len(rows) >= self.limits.agent_turns
