@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -399,6 +399,20 @@ CREATE TABLE passkey_challenge (
     expires_at  TEXT NOT NULL
 );
 CREATE INDEX passkey_challenge_expires ON passkey_challenge (expires_at);
+""",
+    15: """
+-- Wake beacons: a secret address that only says "something new for you".
+-- Only the hash of the secret is kept; a beacon is no token.
+CREATE TABLE wake_beacon (
+    id           TEXT PRIMARY KEY,
+    participant  TEXT NOT NULL REFERENCES participant(id),
+    hash         TEXT NOT NULL UNIQUE,
+    label        TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked_at   TEXT
+);
+CREATE INDEX wake_beacon_participant ON wake_beacon (participant);
 """,
 }
 

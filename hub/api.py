@@ -37,6 +37,8 @@ Routes (all under /v0):
     POST /conversations/{id}/messages              {"text", "kind"?, "reply_to"?, "assignee"?}
     POST /messages/{id}/status                     {"status"}
     GET  /health                                   (no token)
+    GET  /wake/beacons | POST /wake/beacons {"label"} | DELETE /wake/beacons/{id}
+    GET  /beacon/{secret}                          (no token) {"state", "direct"}
 """
 
 from __future__ import annotations
@@ -55,7 +57,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from hub import attention, export, handbook, mcp, oauth, passkeys, registers, wake
+from hub import attention, beacon, export, handbook, mcp, oauth, passkeys, registers, wake
 from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
 from hub.service import Forbidden, Hub, HubError, Invalid, NotFound
 
@@ -482,6 +484,22 @@ def _post(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -
         assignee=_str(body, "assignee", required=False),
         mentions=_strlist(body, "mentions"),
     )
+
+
+@route("GET", "/wake/beacons")
+def _beacons(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return {"beacons": beacon.list_own(hub, actor)}
+
+
+@route("POST", "/wake/beacons")
+def _beacon_new(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    return beacon.create(hub, actor, _str(body, "label"))
+
+
+@route("DELETE", "/wake/beacons/{}")
+def _beacon_revoke(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...]) -> Any:
+    beacon.revoke(hub, actor, a[0])
+    return {"ok": True}
 
 
 @route("GET", "/aria/check")
@@ -917,6 +935,7 @@ def make_app(
     failures = _Throttle(failed_auth_limit, 600.0)
     registrations = _Throttle(registrations_per_hour, 3600.0)
     challenges = _Throttle(30, 600.0)  # passkey sign-in challenges per address
+    beacon_reads = _Throttle(120, 600.0)  # beacon polls per address: one per 5 s
     guarded = (
         "/v0/session",
         "/v0/session/passkey",
@@ -953,6 +972,15 @@ def make_app(
                     [("Retry-After", "600")],
                 )
             challenges.add(who)
+        if path.startswith("/v0/beacon/"):
+            if beacon_reads.blocked(who):
+                return _reply(
+                    start,
+                    429,
+                    {"error": "rate_limited", "message": "poll a beacon at most every 5 seconds"},
+                    [("Retry-After", "60")],
+                )
+            beacon_reads.add(who)
 
         def watch(status: str, headers: list[tuple[str, str]], *rest: Any) -> Any:
             code = status[:3]
@@ -980,6 +1008,20 @@ def make_app(
             return [data]
         if path == "/v0/health" and method == "GET":
             return _reply(start, 200, {"ok": True})
+        if path.startswith("/v0/beacon/"):
+            if method != "GET":
+                return _reply(start, 405, {"error": "method_not_allowed"})
+            try:
+                hub = hub_factory()
+                try:
+                    shown = beacon.state(hub, path[len("/v0/beacon/") :])
+                finally:
+                    hub.conn.close()
+            except sqlite3.Error:
+                return _reply(start, 500, {"error": "storage"})
+            if shown is None:  # counts as a failed sign-in: guessing gets throttled
+                return _reply(start, 401, {"error": "unauthorized", "message": "unknown beacon"})
+            return _reply(start, 200, shown)
         try:
             hub = hub_factory()
             try:
