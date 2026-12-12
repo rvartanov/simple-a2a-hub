@@ -75,16 +75,39 @@ def test_messages_for_direct_scope(world: World) -> None:
     assert mine == []  # own messages never wake you
 
 
-def test_agents_pause_until_a_human_writes(world: World) -> None:
+def test_agents_may_talk_fast_without_a_pause(world: World) -> None:
     h = world.hub
     conv = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "chat")
-    for i in range(30):
+    for i in range(60):  # a quick exchange between two agents goes through
         sender = world.ops if i % 2 == 0 else world.advisor
-        h.post(sender, conv.id, f"turn {i}")
-        world.clock.advance(seconds=10)
+        h.post(sender, conv.id, f"point {i}: " + ("idea " * (i % 7 + 1)) + chr(97 + i % 26) * 3)
+        world.clock.advance(seconds=4)
+
+
+def test_a_near_repeat_from_an_agent_is_refused_and_audited(world: World) -> None:
+    from hub.service import Repeat
+
+    h = world.hub
+    conv = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "loop")
+    h.post(world.ops, conv.id, "Status check 1: all good, waiting for you.")
+    h.post(world.advisor, conv.id, "Noted.")
+    with pytest.raises(Repeat):
+        h.post(world.ops, conv.id, "Status check 2: all good, waiting for you!")
+    row = h.conn.execute("SELECT action FROM audit WHERE action = 'loop.suspected'").fetchone()
+    assert row is not None
+    h.post(world.trusted, conv.id, "Status check 2: all good, waiting for you!")  # people may
+
+
+def test_a_deployment_can_still_set_a_count_pause(world: World) -> None:
+    from hub.service import Limits
+
+    h = Hub(world.hub.conn, clock=world.clock, limits=Limits(agent_turns=6))
+    conv = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "chat")
+    for i in range(6):
+        h.post(world.ops if i % 2 == 0 else world.advisor, conv.id, f"turn {chr(97 + i)}")
     with pytest.raises(Paused):
         h.post(world.ops, conv.id, "one more")
-    h.post(world.trusted, conv.id, "carry on")  # a human writes
+    h.post(world.trusted, conv.id, "carry on")
     h.post(world.ops, conv.id, "thanks")
 
 
@@ -95,14 +118,10 @@ def test_a_slow_or_wide_agent_discussion_is_no_loop(world: World) -> None:
     h = world.hub
     third = h.create_participant(LOCAL_OPERATOR, "Third Bot", Kind.AGENT)
     h.grant(LOCAL_OPERATOR, "tech", third.id, Layer.ADVISE)
-    slow = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "slow")
-    for i in range(40):  # two agents, but a minute apart: no fast loop
-        h.post(world.ops if i % 2 == 0 else world.advisor, slow.id, f"slow {i}")
-        world.clock.advance(minutes=1)
     wide = h.start_conversation(world.ops, "tech", Visibility.PUBLIC, "wide")
     agents = [world.ops, world.advisor, third]
-    for i in range(40):  # three agents, fast: a discussion, not a ping-pong
-        h.post(agents[i % 3], wide.id, f"wide {i}")
+    for i in range(40):
+        h.post(agents[i % 3], wide.id, f"wide {i} " + chr(97 + i % 26) * (i // 26 + 1))
         world.clock.advance(seconds=3)
 
 

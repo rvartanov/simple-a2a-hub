@@ -634,6 +634,16 @@ def _status(hub: Hub, actor: Participant, body: Any, q: Any, a: tuple[str, ...])
     return {"ok": True}
 
 
+_TOO_MANY = {
+    "error": "too_many_attempts",
+    "message": "too many failed attempts from this address; wait 10 minutes",
+}
+_TOO_MANY_CLIENTS = {
+    "error": "too_many_registrations",
+    "message": "too many new clients from this address; wait an hour",
+}
+
+
 def _reply(
     start: StartResponse,
     status: int,
@@ -924,16 +934,24 @@ def make_app(
             and ("HTTP_AUTHORIZATION" in environ or path in guarded or path.startswith("/v0/"))
             and path != "/v0/health"
         ):
-            return _reply(start, 429, {"error": "too_many_attempts"}, [("Retry-After", "600")])
+            return _reply(
+                start,
+                429,
+                _TOO_MANY,
+                [("Retry-After", "600")],
+            )
         if path == "/oauth/register" and environ.get("REQUEST_METHOD") == "POST":
             if registrations.blocked(who):
-                return _reply(
-                    start, 429, {"error": "too_many_registrations"}, [("Retry-After", "3600")]
-                )
+                return _reply(start, 429, _TOO_MANY_CLIENTS, [("Retry-After", "3600")])
             registrations.add(who)
         if path == "/v0/session/passkey/options" and environ.get("REQUEST_METHOD") == "POST":
             if challenges.blocked(who):
-                return _reply(start, 429, {"error": "too_many_attempts"}, [("Retry-After", "600")])
+                return _reply(
+                    start,
+                    429,
+                    _TOO_MANY,
+                    [("Retry-After", "600")],
+                )
             challenges.add(who)
 
         def watch(status: str, headers: list[tuple[str, str]], *rest: Any) -> Any:

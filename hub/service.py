@@ -70,6 +70,10 @@ class Conflict(HubError):
     code = "conflict"
 
 
+class Repeat(Conflict):
+    code = "repeat"
+
+
 class RateLimited(HubError):
     status = 429
     code = "rate_limited"
@@ -85,14 +89,20 @@ class Limits:
     per_minute: int = 20
     per_day: int = 500
     duplicate_window: int = 10  # same text among the sender's last N messages here
-    # Loop guard, deliberately loose (Robert, 12-12-2026: "veel ruimer"): only a fast
-    # back-and-forth of the same two agents, with no human, pauses them.
-    agent_turns: int = 30  # agent-only messages in a row...
-    agent_quiet: timedelta = timedelta(minutes=10)  # ...within this time
+    # No pause on message counts (Robert, 12-12-2026: agents talk fast, "dit moet
+    # gelijk goed gaan"). Costs are bounded by the limits above; a loop shows as
+    # repeated content, which the duplicate check below refuses with a reason.
+    agent_turns: int = 0  # 0 = off; a deployment may still set a count-based pause
+    agent_quiet: timedelta = timedelta(minutes=10)
 
 
 def _now(clock: Callable[[], datetime]) -> str:
     return clock().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _gist(text: str) -> str:
+    """Text without digits, punctuation, case and spacing, to spot near repeats."""
+    return "".join(ch for ch in text.casefold() if ch.isalpha())
 
 
 def _new_id(prefix: str) -> str:
@@ -732,6 +742,15 @@ class Hub:
         norm = " ".join(text.split()).casefold()
         if any(" ".join(r["text"].split()).casefold() == norm for r in recent):
             raise Conflict("you sent the same text here recently")
+        if actor.kind is Kind.AGENT:
+            # A loop between agents repeats itself with small changes (a counter,
+            # a date): compare without digits and punctuation.
+            gist = _gist(text)
+            if len(gist) >= 8 and any(_gist(r["text"]) == gist for r in recent):
+                raise Repeat(
+                    "you sent nearly the same text here recently; "
+                    "this looks like a loop, so it was not posted"
+                )
 
     def post(
         self,
@@ -781,6 +800,13 @@ class Hub:
                     f"{other.name} cannot read conversations in {conv.domain}; "
                     "write to them in a domain they can read, or a private conversation with them"
                 )
+        try:
+            with self._tx():
+                self._check_rate(actor, cid, text)
+        except Repeat:
+            with self._tx():
+                self._audit(actor, "loop.suspected", cid)
+            raise
         with self._tx() as c:
             self._check_rate(actor, cid, text)
             self._check_agent_turns(actor, cid)
