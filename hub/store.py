@@ -415,8 +415,10 @@ CREATE TABLE wake_beacon (
 CREATE INDEX wake_beacon_participant ON wake_beacon (participant);
 """,
     16: """
--- Confidential OAuth clients (client_secret_post / _basic): only the hash.
+-- Confidential OAuth clients (client_secret_post / _basic): only the hash,
+-- and the method they registered with, which the token endpoint enforces.
 ALTER TABLE oauth_client ADD COLUMN secret_hash TEXT;
+ALTER TABLE oauth_client ADD COLUMN auth_method TEXT;
 """,
 }
 

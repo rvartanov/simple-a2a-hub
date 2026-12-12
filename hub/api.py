@@ -1244,8 +1244,13 @@ def _oauth(
             url = o.decide(actor, parent, dict(raw_q), body.get("approve") is True, as_agent)
             return _reply(start, 200, {"redirect": url}, no_store)
     except oauth.OAuthError as e:
+        extra = list(no_store)
+        if e.status == 401 and str(environ.get("HTTP_AUTHORIZATION", "")).lower().startswith(
+            "basic "
+        ):
+            extra.append(("WWW-Authenticate", 'Basic realm="hub"'))
         return _reply(
-            start, e.status, {"error": e.error, "error_description": e.description}, no_store
+            start, e.status, {"error": e.error, "error_description": e.description}, extra
         )
     raise NotFound("no such route")
 
