@@ -336,10 +336,247 @@ def test_unapproved_clients_expire(world: World) -> None:
 
     for _ in range(oauth.MAX_CLIENTS):
         world.hub.conn.execute(
-            "INSERT INTO oauth_client VALUES (hex(randomblob(8)), 'x', '[]', '2029-01-01')"
+            "INSERT INTO oauth_client (id, name, redirect_uris, created_at)"
+            " VALUES (hex(randomblob(8)), 'x', '[]', '2029-01-01')"
         )
     assert call(world, "POST", "/oauth/register", {"redirect_uris": [REDIRECT]})[0] == 201
     status, out, _ = call(
         world, "POST", "/oauth/register", {"client_name": "Evil‮ppa", "redirect_uris": [REDIRECT]}
     )
     assert status == 201 and "‮" not in out["client_name"]
+
+
+def _approve(
+    world: World, client: dict[str, Any], cookie: str, as_agent: str | None = None
+) -> tuple[int, Any, str]:
+    verifier, challenge = pkce()
+    q = {
+        "response_type": "code",
+        "client_id": client["client_id"],
+        "redirect_uri": client["redirect_uris"][0],
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "state": "s",
+    }
+    body: dict[str, Any] = {"query": q, "approve": True}
+    if as_agent:
+        body["as"] = as_agent
+    status, out, _ = call(
+        world, "POST", "/v0/oauth/decision", body, headers={"X-Hub": "1", "Cookie": cookie}
+    )
+    if status != 200:
+        return status, out, verifier
+    code = parse_qs(urlsplit(out["redirect"]).query)["code"][0]
+    return status, code, verifier
+
+
+def test_confidential_client_with_secret_post_and_basic(world: World) -> None:
+    status, client, _ = call(
+        world,
+        "POST",
+        "/oauth/register",
+        {
+            "client_name": "ChatGPT",
+            "redirect_uris": ["https://chatgpt.com/connector_platform_oauth_redirect"],
+            "token_endpoint_auth_method": "client_secret_post",
+        },
+    )
+    assert status == 201 and client["client_secret"].startswith("ocs_")
+    _, cookie = sign_in(world, world.trusted.id)
+    form = {
+        "grant_type": "authorization_code",
+        "redirect_uri": client["redirect_uris"][0],
+        "client_id": client["client_id"],
+    }
+    # Without the secret, or with a wrong one: refused.
+    _, code, verifier = _approve(world, client, cookie)
+    assert (
+        call(
+            world,
+            "POST",
+            "/oauth/token",
+            {**form, "code": code, "code_verifier": verifier},
+            form=True,
+        )[0]
+        == 401
+    )
+    _, code, verifier = _approve(world, client, cookie)
+    bad = {**form, "code": code, "code_verifier": verifier, "client_secret": "ocs_wrong"}
+    assert call(world, "POST", "/oauth/token", bad, form=True)[0] == 401
+    # With the secret in the body.
+    _, code, verifier = _approve(world, client, cookie)
+    good = {
+        **form,
+        "code": code,
+        "code_verifier": verifier,
+        "client_secret": client["client_secret"],
+    }
+    status, tokens, _ = call(world, "POST", "/oauth/token", good, form=True)
+    assert status == 200 and mcp_ping(world, tokens["access_token"]) == 200
+    # Refresh, with the secret the same way.
+    status, again, _ = call(
+        world,
+        "POST",
+        "/oauth/token",
+        {
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "client_id": client["client_id"],
+            "client_secret": client["client_secret"],
+        },
+        form=True,
+    )
+    assert status == 200 and again["access_token"] != tokens["access_token"]
+
+
+def test_trusted_person_approves_a_client_as_an_agent(world: World) -> None:
+    h = world.hub
+    _, client, _ = call(
+        world,
+        "POST",
+        "/oauth/register",
+        {"client_name": "ChatGPT", "redirect_uris": [REDIRECT]},
+    )
+    _, cookie = sign_in(world, world.trusted.id)
+    status, listed, _ = call(world, "GET", "/v0/oauth/agents", headers={"Cookie": cookie})
+    ids = [a["id"] for a in listed["agents"]]
+    assert world.advisor.id in ids and world.admin.id not in ids  # never an admin
+    status, code, verifier = _approve(world, client, cookie, as_agent=world.advisor.id)
+    assert status == 200
+    status, tokens, _ = call(
+        world,
+        "POST",
+        "/oauth/token",
+        {
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": REDIRECT,
+            "client_id": client["client_id"],
+            "code_verifier": verifier,
+        },
+        form=True,
+    )
+    assert status == 200
+    me = call(world, "GET", "/v0/me", headers={"Authorization": f"Bearer {tokens['access_token']}"})
+    assert me[0] == 200 and me[1]["id"] == world.advisor.id  # the agent, not the person
+    # The grant hangs on a token of the agent: revoking it ends the grant.
+    parent = h.conn.execute(
+        "SELECT parent FROM token WHERE hash = ?",
+        (hashlib.sha256(tokens["access_token"].encode()).hexdigest(),),
+    ).fetchone()["parent"]
+    owner = h.conn.execute("SELECT participant FROM token WHERE id = ?", (parent,)).fetchone()
+    assert owner["participant"] == world.advisor.id
+    h.revoke_token(world.trusted, parent)
+    assert mcp_ping(world, tokens["access_token"]) == 401
+
+
+def test_only_the_trusted_person_may_approve_as_an_agent(world: World) -> None:
+    _, client, _ = call(
+        world, "POST", "/oauth/register", {"client_name": "X", "redirect_uris": [REDIRECT]}
+    )
+    _, cookie = sign_in(world, world.ops.id)
+    assert call(world, "GET", "/v0/oauth/agents", headers={"Cookie": cookie})[1]["agents"] == []
+    status, out, _ = _approve(world, client, cookie, as_agent=world.advisor.id)
+    assert status == 403 and out["error"] == "access_denied"
+    _, tcookie = sign_in(world, world.trusted.id)
+    status, out, _ = _approve(world, client, tcookie, as_agent=world.admin.id)
+    assert status == 403
+
+
+def test_no_openid_configuration(world: World) -> None:
+    assert call(world, "GET", "/.well-known/openid-configuration")[0] == 404
+
+
+def _agent_grant(world: World) -> tuple[dict[str, Any], str]:
+    _, client, _ = call(
+        world, "POST", "/oauth/register", {"client_name": "ChatGPT", "redirect_uris": [REDIRECT]}
+    )
+    approver, cookie = sign_in(world, world.trusted.id)
+    _, code, verifier = _approve(world, client, cookie, as_agent=world.advisor.id)
+    status, tokens, _ = call(
+        world,
+        "POST",
+        "/oauth/token",
+        {
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": REDIRECT,
+            "client_id": client["client_id"],
+            "code_verifier": verifier,
+        },
+        form=True,
+    )
+    assert status == 200
+    return tokens, approver
+
+
+def test_agent_grant_ends_with_the_approvers_token(world: World) -> None:
+    tokens, approver = _agent_grant(world)
+    assert mcp_ping(world, tokens["access_token"]) == 200
+    world.hub.revoke_token(world.trusted, approver)
+    assert mcp_ping(world, tokens["access_token"]) == 401
+
+
+def test_agent_grant_ends_on_a_role_change(world: World) -> None:
+    from hub.model import Role
+
+    tokens, _ = _agent_grant(world)
+    world.hub.set_role(world.trusted, world.advisor.id, Role.ADMIN)
+    assert mcp_ping(world, tokens["access_token"]) == 401
+
+
+def test_client_must_use_its_registered_method(world: World) -> None:
+    _, client, _ = call(
+        world,
+        "POST",
+        "/oauth/register",
+        {
+            "client_name": "C",
+            "redirect_uris": [REDIRECT],
+            "token_endpoint_auth_method": "client_secret_post",
+        },
+    )
+    _, cookie = sign_in(world, world.trusted.id)
+    _, code, verifier = _approve(world, client, cookie)
+    basic = base64.b64encode(f"{client['client_id']}:{client['client_secret']}".encode()).decode()
+    form = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": REDIRECT,
+        "code_verifier": verifier,
+    }
+    status, out, headers = call(
+        world, "POST", "/oauth/token", form, form=True, headers={"Authorization": f"Basic {basic}"}
+    )
+    assert status == 401 and headers.get("WWW-Authenticate", "").startswith("Basic")
+    both = {**form, "client_secret": client["client_secret"]}
+    status, out, _ = call(
+        world, "POST", "/oauth/token", both, form=True, headers={"Authorization": f"Basic {basic}"}
+    )
+    assert status == 400 and out["error"] == "invalid_request"
+
+
+def test_basic_client(world: World) -> None:
+    _, client, _ = call(
+        world,
+        "POST",
+        "/oauth/register",
+        {
+            "client_name": "B",
+            "redirect_uris": [REDIRECT],
+            "token_endpoint_auth_method": "client_secret_basic",
+        },
+    )
+    _, cookie = sign_in(world, world.trusted.id)
+    _, code, verifier = _approve(world, client, cookie)
+    basic = base64.b64encode(f"{client['client_id']}:{client['client_secret']}".encode()).decode()
+    form = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": REDIRECT,
+        "code_verifier": verifier,
+    }
+    status, tokens, _ = call(
+        world, "POST", "/oauth/token", form, form=True, headers={"Authorization": f"Basic {basic}"}
+    )
+    assert status == 200 and mcp_ping(world, tokens["access_token"]) == 200

@@ -43,6 +43,7 @@ Routes (all under /v0):
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -55,7 +56,7 @@ from enum import Enum
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote_plus, urlsplit
 
 from hub import attention, beacon, export, handbook, mcp, oauth, passkeys, registers, wake
 from hub.model import Kind, Layer, MessageKind, Participant, Role, TaskStatus, Visibility
@@ -1073,6 +1074,8 @@ def make_app(
                         hub.end_session(old_sid)
                     expired = f"{COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"
                     return _reply(start, 200, {"ok": True}, [("Set-Cookie", expired)])
+                if path == "/.well-known/openid-configuration":
+                    raise NotFound("no OpenID Connect here; see oauth-authorization-server")
                 if path.startswith(("/.well-known/oauth-", "/oauth/", "/v0/oauth/")):
                     return _oauth(hub, environ, start, method, path, public_url)
                 if path == "/mcp":
@@ -1210,7 +1213,13 @@ def _oauth(
             return _reply(start, 201, o.register(_read_json(environ)), no_store)
         if method == "POST" and path == "/oauth/token":
             form = _read_form(environ)
-            return _reply(start, 200, o.token(form), no_store)
+            return _reply(start, 200, o.token(form, _basic_auth(environ)), no_store)
+        if method == "GET" and path == "/v0/oauth/agents":
+            sid = _cookie(environ)
+            actor = hub.session_actor(sid) if sid else None
+            if actor is None:
+                raise Unauthorized("sign in first")
+            return _reply(start, 200, {"agents": o.agents_for(actor)}, no_store)
         if method == "GET" and path == "/v0/oauth/request":
             q = _flat(parse_qs(environ.get("QUERY_STRING", "")))
             info = o.check_request(q)
@@ -1229,13 +1238,36 @@ def _oauth(
                 isinstance(k, str) and isinstance(v, str) for k, v in raw_q.items()
             ):
                 raise Invalid("query must be an object of strings")
-            url = o.decide(actor, parent, dict(raw_q), body.get("approve") is True)
+            as_agent = body.get("as")
+            if as_agent is not None and not isinstance(as_agent, str):
+                raise Invalid("as must be a participant id")
+            url = o.decide(actor, parent, dict(raw_q), body.get("approve") is True, as_agent)
             return _reply(start, 200, {"redirect": url}, no_store)
     except oauth.OAuthError as e:
+        extra = list(no_store)
+        if e.status == 401 and str(environ.get("HTTP_AUTHORIZATION", "")).lower().startswith(
+            "basic "
+        ):
+            extra.append(("WWW-Authenticate", 'Basic realm="hub"'))
         return _reply(
-            start, e.status, {"error": e.error, "error_description": e.description}, no_store
+            start, e.status, {"error": e.error, "error_description": e.description}, extra
         )
     raise NotFound("no such route")
+
+
+def _basic_auth(environ: Environ) -> tuple[str, str] | None:
+    """Client id and secret from an HTTP Basic header (RFC 6749 2.3.1), if any."""
+    header = str(environ.get("HTTP_AUTHORIZATION", ""))
+    if not header.lower().startswith("basic "):
+        return None
+    try:
+        raw = base64.b64decode(header[6:].strip(), validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        raise oauth.OAuthError("invalid_client", "bad Basic header", 401) from None
+    cid, sep, secret = raw.partition(":")
+    if not sep:
+        raise oauth.OAuthError("invalid_client", "bad Basic header", 401)
+    return unquote_plus(cid), unquote_plus(secret)
 
 
 def _flat(q: dict[str, list[str]]) -> dict[str, str]:

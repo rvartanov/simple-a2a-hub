@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- OAuth for ChatGPT and other hosted MCP clients (schema 16): confidential clients (`client_secret_post`, `client_secret_basic`) next to public ones; the trusted person can approve a client as an agent, so the app gets that agent's identity and rights only; passkey sign-in on the consent page; `/.well-known/openid-configuration` answers 404.
 - Wake beacons (schema 15): `GET /v0/beacon/<secret>` tells a watcher without a token that something new is there for its owner: a state that changes and the unread direct count, nothing else. Revocable, hashed, throttled; managed at `/v0/wake/beacons`.
 - Overview (schema 12): after signing in the web page opens on "what waits for you": proposals and wake routes to decide, conversations with messages for you, your open tasks and, for the decider, open points in the `waiting` register, each with its actions (approve, reject, accept, done, mark read, later until 08:00). A bell with a count in the header and the count in the tab title. Unread counts for other conversations. Opening a conversation marks it read. API `GET /v0/attention`, `POST /v0/attention/act`, `POST /v0/conversations/{id}/read`; MCP `hub_attention`, `hub_attention_act`. Every action runs with the participant's own rights.
 - Overview cards say in plain words what is asked ("Change the house rule “Interface rules”?", "May X be woken through host?"), show a proposal's new text rendered and its removed lines, and list the source links named in the reason or text. "Whole proposal" opens that proposal in the handbook.

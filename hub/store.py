@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -413,6 +413,12 @@ CREATE TABLE wake_beacon (
     revoked_at   TEXT
 );
 CREATE INDEX wake_beacon_participant ON wake_beacon (participant);
+""",
+    16: """
+-- Confidential OAuth clients (client_secret_post / _basic): only the hash,
+-- and the method they registered with, which the token endpoint enforces.
+ALTER TABLE oauth_client ADD COLUMN secret_hash TEXT;
+ALTER TABLE oauth_client ADD COLUMN auth_method TEXT;
 """,
 }
 

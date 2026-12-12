@@ -9,6 +9,12 @@ Every grant hangs on the token behind the browser session that approved it
 grant too, and a grant never outlives its parent.
 
 Clients register themselves (RFC 7591); registration alone gives no access.
+Public clients (PKCE only) and confidential ones (a client secret, sent in the
+body or with HTTP Basic) are both accepted; PKCE S256 is always required.
+
+The trusted person may approve a client *as an agent* (Robert, 12-12-2026: "zorg
+dat ChatGPT een eigen agentidentiteit krijgt"): the grant then belongs to that
+agent, hangs on a dedicated token of the agent and has only the agent's rights.
 """
 
 from __future__ import annotations
@@ -23,7 +29,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
-from hub.model import Participant
+from hub.model import Kind, Participant, Role
 from hub.service import Hub
 from hub.tokens import new_token, token_hash
 
@@ -32,6 +38,8 @@ REFRESH_DAYS = 30
 CODE_SECONDS = 120
 MAX_CLIENTS = 200
 SCOPE = "hub"
+AS_AGENT_DAYS = 90  # a grant approved for an agent lasts at most this long
+AUTH_METHODS = ["none", "client_secret_post", "client_secret_basic"]
 
 _VERIFIER = re.compile(r"[A-Za-z0-9\-._~]{43,128}")
 
@@ -92,7 +100,7 @@ class OAuth:
             "response_types_supported": ["code"],
             "grant_types_supported": ["authorization_code", "refresh_token"],
             "code_challenge_methods_supported": ["S256"],
-            "token_endpoint_auth_methods_supported": ["none"],
+            "token_endpoint_auth_methods_supported": AUTH_METHODS,
             "authorization_response_iss_parameter_supported": True,
         }
 
@@ -116,9 +124,10 @@ class OAuth:
         name = "".join(ch for ch in name if unicodedata.category(ch) not in ("Cc", "Cf"))
         name = " ".join(name.split())[:80] or "MCP client"
         method = body.get("token_endpoint_auth_method", "none")
-        if method != "none":
-            raise OAuthError("invalid_client_metadata", "only public clients (method none)")
+        if method not in AUTH_METHODS:
+            raise OAuthError("invalid_client_metadata", "method none, client_secret_post or _basic")
         cid = "oc_" + secrets.token_urlsafe(16)
+        secret = None if method == "none" else "ocs_" + secrets.token_urlsafe(32)
         now = _ts(self.hub.clock())
         stale = _ts(self.hub.clock() - timedelta(days=1))
         with self.hub._tx() as c:
@@ -135,19 +144,23 @@ class OAuth:
             if pending >= MAX_CLIENTS:
                 raise OAuthError("invalid_client_metadata", "too many new clients; try later", 429)
             c.execute(
-                "INSERT INTO oauth_client (id, name, redirect_uris, created_at)"
-                " VALUES (?, ?, ?, ?)",
-                (cid, name, json.dumps(uris), now),
+                "INSERT INTO oauth_client (id, name, redirect_uris, created_at, secret_hash,"
+                " auth_method) VALUES (?, ?, ?, ?, ?, ?)",
+                (cid, name, json.dumps(uris), now, token_hash(secret) if secret else None, method),
             )
-        return {
+        out = {
             "client_id": cid,
             "client_id_issued_at": int(self.hub.clock().timestamp()),
             "client_name": name,
             "redirect_uris": uris,
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
-            "token_endpoint_auth_method": "none",
+            "token_endpoint_auth_method": method,
         }
+        if secret:
+            out["client_secret"] = secret
+            out["client_secret_expires_at"] = 0
+        return out
 
     # -- authorization ------------------------------------------------------------
 
@@ -183,8 +196,25 @@ class OAuth:
         sep = "&" if urlsplit(redirect).query else "?"
         return redirect + sep + urlencode(params)
 
+    def agents_for(self, actor: Participant) -> list[dict[str, str]]:
+        """Agents the actor may approve a client for: only the trusted person, and
+        only active agents with the role member (never an admin)."""
+        if actor.delegated or actor.role is not Role.TRUSTED or actor.kind is not Kind.HUMAN:
+            return []
+        rows = self.hub.conn.execute(
+            "SELECT id, name FROM participant WHERE kind = ? AND role = ? AND active = 1"
+            " ORDER BY name",
+            (Kind.AGENT.value, Role.MEMBER.value),
+        ).fetchall()
+        return [{"id": r["id"], "name": r["name"]} for r in rows]
+
     def decide(
-        self, actor: Participant, parent_token: str, q: dict[str, str], approve: bool
+        self,
+        actor: Participant,
+        parent_token: str,
+        q: dict[str, str],
+        approve: bool,
+        as_agent: str | None = None,
     ) -> str:
         """Return the URL to send the browser to, with a code or an error."""
         info = self.check_request(q)
@@ -201,16 +231,47 @@ class OAuth:
         resource = q.get("resource")
         if resource and resource.rstrip("/") not in (self.resource, self.base):
             return self._redirect(q, redirect, error="invalid_target")
+        holder = actor.id
+        if as_agent and as_agent != actor.id:
+            if as_agent not in {a["id"] for a in self.agents_for(actor)}:
+                raise OAuthError("access_denied", "you may not approve for that participant", 403)
+            holder = as_agent
         code = secrets.token_urlsafe(32)
         now = self.hub.clock()
         with self.hub._tx() as c:
+            if holder != actor.id:
+                # The grant hangs on a token of its own for the agent, so revoking
+                # that token (or blocking the agent) ends it, and it carries the
+                # agent's rights only.
+                # That token hangs in turn on the approving person's token, so
+                # revoking theirs, blocking them or its expiry ends the grant too.
+                approver = parent_token
+                ends = _ts(now + timedelta(days=AS_AGENT_DAYS))
+                cap = c.execute("SELECT expires_at FROM token WHERE id = ?", (approver,)).fetchone()
+                if cap is not None and cap["expires_at"] is not None:
+                    ends = min(ends, cap["expires_at"])
+                parent_token = "t_" + secrets.token_hex(8)
+                c.execute(
+                    "INSERT INTO token (id, participant, hash, label, created_at, expires_at,"
+                    " parent) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        parent_token,
+                        holder,
+                        token_hash(new_token()),  # never shown: only a parent
+                        f"oauth approval: {info['client_name']}"[:60],
+                        _ts(now),
+                        ends,
+                        approver,
+                    ),
+                )
+                self.hub._audit(actor, "oauth.approve_as", info["client_id"], holder)
             c.execute(
                 "INSERT INTO oauth_code (hash, client, participant, parent, redirect_uri,"
                 " challenge, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     token_hash(code),
                     info["client_id"],
-                    actor.id,
+                    holder,
                     parent_token,
                     redirect,
                     challenge,
@@ -222,7 +283,17 @@ class OAuth:
 
     # -- tokens -------------------------------------------------------------------
 
-    def token(self, form: dict[str, str]) -> dict[str, Any]:
+    def token(self, form: dict[str, str], basic: tuple[str, str] | None = None) -> dict[str, Any]:
+        form = dict(form)
+        used = "client_secret_post" if form.get("client_secret") else "none"
+        if basic is not None:
+            if form.get("client_secret"):
+                raise OAuthError("invalid_request", "send the client secret one way only")
+            if form.get("client_id") not in (None, "", basic[0]):
+                raise OAuthError("invalid_client", "client_id does not match", 401)
+            form["client_id"], form["client_secret"] = basic
+            used = "client_secret_basic"
+        self._client_auth(form, used)
         grant = form.get("grant_type")
         resource = form.get("resource")
         if resource and resource.rstrip("/") not in (self.resource, self.base):
@@ -232,6 +303,26 @@ class OAuth:
         if grant == "refresh_token":
             return self._from_refresh(form)
         raise OAuthError("unsupported_grant_type", "authorization_code or refresh_token")
+
+    def _client_auth(self, form: dict[str, str], used: str) -> None:
+        """The client authenticates the way it registered: a public client sends no
+        secret, a confidential one its secret in the body or with Basic."""
+        row = self.hub.conn.execute(
+            "SELECT secret_hash, auth_method FROM oauth_client WHERE id = ?",
+            (form.get("client_id", ""),),
+        ).fetchone()
+        if row is None:
+            raise OAuthError("invalid_client", "unknown client", 401)
+        method = row["auth_method"] or "none"
+        if used != method:
+            raise OAuthError("invalid_client", f"this client authenticates with {method}", 401)
+        if method == "none":
+            return
+        given = form.get("client_secret") or ""
+        if not row["secret_hash"] or not secrets.compare_digest(
+            token_hash(given), row["secret_hash"]
+        ):
+            raise OAuthError("invalid_client", "client authentication failed", 401)
 
     def _from_code(self, form: dict[str, str]) -> dict[str, Any]:
         code = form.get("code", "")
@@ -287,20 +378,30 @@ class OAuth:
         return self._issue(row["client"], row["participant"], row["parent"], row["family"])
 
     def _parent_expiry(self, parent: str) -> str | None:
-        row = self.hub.conn.execute(
-            "SELECT t.expires_at, t.revoked_at, p.active FROM token t "
-            "JOIN participant p ON p.id = t.participant WHERE t.id = ?",
-            (parent,),
-        ).fetchone()
+        """The parent token's end, checking the approving person's token as well
+        when the grant was approved for an agent (the parent has a parent)."""
         now = _ts(self.hub.clock())
-        if (
-            row is None
-            or row["revoked_at"] is not None
-            or not row["active"]
-            or (row["expires_at"] is not None and row["expires_at"] <= now)
-        ):
-            raise OAuthError("invalid_grant", "the approval behind this grant has ended")
-        return row["expires_at"]  # type: ignore[no-any-return]
+        ends: str | None = None
+        current: str | None = parent
+        for _ in range(2):
+            if current is None:
+                break
+            row = self.hub.conn.execute(
+                "SELECT t.expires_at, t.revoked_at, t.parent, p.active FROM token t "
+                "JOIN participant p ON p.id = t.participant WHERE t.id = ?",
+                (current,),
+            ).fetchone()
+            if (
+                row is None
+                or row["revoked_at"] is not None
+                or not row["active"]
+                or (row["expires_at"] is not None and row["expires_at"] <= now)
+            ):
+                raise OAuthError("invalid_grant", "the approval behind this grant has ended")
+            if row["expires_at"] is not None:
+                ends = row["expires_at"] if ends is None else min(ends, row["expires_at"])
+            current = row["parent"]
+        return ends
 
     def _issue(
         self, client: str, participant: str, parent: str, family: str | None

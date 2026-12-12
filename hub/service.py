@@ -246,10 +246,13 @@ class Hub:
     def authenticate(self, token: str) -> Participant | None:
         row = self.conn.execute(
             "SELECT p.*, t.id AS token_id, t.expires_at, t.revoked_at, t.parent,"
-            " pt.expires_at AS p_expires,"
-            " pt.revoked_at AS p_revoked FROM token t "
+            " pt.expires_at AS p_expires, pt.revoked_at AS p_revoked, pt.parent AS g_id,"
+            " gt.expires_at AS g_expires, gt.revoked_at AS g_revoked, gp.active AS g_active"
+            " FROM token t "
             "JOIN participant p ON p.id = t.participant "
-            "LEFT JOIN token pt ON pt.id = t.parent WHERE t.hash = ?",
+            "LEFT JOIN token pt ON pt.id = t.parent "
+            "LEFT JOIN token gt ON gt.id = pt.parent "
+            "LEFT JOIN participant gp ON gp.id = gt.participant WHERE t.hash = ?",
             (token_hash(token),),
         ).fetchone()
         if row is None or row["revoked_at"] is not None or not row["active"]:
@@ -262,6 +265,12 @@ class Hub:
             or (row["p_expires"] is not None and row["p_expires"] <= now)
         ):
             return None  # the approval behind this token has ended
+        if row["g_id"] is not None and (
+            row["g_revoked"] is not None
+            or not row["g_active"]
+            or (row["g_expires"] is not None and row["g_expires"] <= now)
+        ):
+            return None  # approved as an agent: the person who approved it is gone
         return replace(
             _participant(row), token=row["token_id"], delegated=row["parent"] is not None
         )
@@ -307,10 +316,19 @@ class Hub:
 
     def set_role(self, actor: Participant, pid: str, role: Role) -> None:
         self._require(policy.can_set_role(actor), "only a trusted participant sets roles")
-        self._get_participant(pid)
+        before = self._get_participant(pid)
         with self._tx() as c:
             c.execute("UPDATE participant SET role = ? WHERE id = ?", (role.value, pid))
             self._audit(actor, "participant.role", pid, role.value)
+        if before.role is not role:
+            # Apps were approved for the old role: a new role needs a new approval.
+            grants = self.conn.execute(
+                "SELECT id FROM token WHERE participant = ? AND parent IS NOT NULL"
+                " AND revoked_at IS NULL",
+                (pid,),
+            ).fetchall()
+            for g in grants:
+                self.revoke_token(actor, g["id"])
 
     def set_active(self, actor: Participant, pid: str, active: bool) -> None:
         target = self._get_participant(pid)
