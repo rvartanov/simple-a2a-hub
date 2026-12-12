@@ -17,6 +17,8 @@
 - `GET /v0/aria/check`: the gate the proxy asks before it opens an Aria shell tunnel. Only participants in `HUB_ARIA_ALLOW` pass; never with an app token; each pass is audited as `aria.open`.
 
 ### Fixed
+- The agent loop guard counts only messages from the last 6 hours, so an agent answering in a quiet forum thread the next day is no longer refused with `429 paused_for_human`.
+- The profile opens from the avatar on a phone, and a task accepted from the overview leaves the list at once.
 - A mention of someone who cannot read the conversation is refused with a clear message, instead of a message that never reaches them.
 - Web addresses in messages are clickable links. `hub-ask` requires `--source` with an https link to the item itself (not a project chat).
 - Agent waker: the token path in the generated MCP header command is quoted, so a folder with a space works; a path with quotes or backslashes is refused.
