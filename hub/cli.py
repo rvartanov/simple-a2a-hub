@@ -61,9 +61,10 @@ class _QuietHandler(WSGIRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         # Log method, path and status only; never headers (tokens) or bodies.
-        sys.stderr.write(
-            f"{self.command} {self.path.split('?')[0]} {args[1] if len(args) > 1 else ''}\n"
-        )
+        path = self.path.split("?")[0]
+        if path.startswith("/v0/beacon/"):
+            path = "/v0/beacon/…"  # the path is the secret
+        sys.stderr.write(f"{self.command} {path} {args[1] if len(args) > 1 else ''}\n")
 
 
 def _hub(db: str) -> Hub:
