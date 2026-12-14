@@ -152,6 +152,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     wr.add_argument("--secret-file", help="file with the bearer token for --add-push")
 
+    cr = sub.add_parser("conv-rename", help="rename a conversation")
+    cr.add_argument("conversation")
+    cr.add_argument("title")
+    ca = sub.add_parser("conv-archive", help="archive (or --undo: restore) a conversation")
+    ca.add_argument("conversation")
+    ca.add_argument("--undo", action="store_true")
+    cn = sub.add_parser(
+        "conv-new", help="start a conversation like another (same domain, kind, members)"
+    )
+    cn.add_argument("like")
+    cn.add_argument("title")
+    cm = sub.add_parser("conv-move", help="move messages to another conversation")
+    cm.add_argument("target")
+    cm.add_argument("messages", nargs="+", help="message ids")
+
     for cmd, desc in (
         ("wait", "client: wait for messages for you, print a short summary, exit"),
         ("inbox", "client: print unread summary (for hooks); prints nothing when empty"),
@@ -229,6 +244,14 @@ def _run(args: argparse.Namespace) -> int:
         print(f"{args.base.rstrip('/')}/#join={token}")
     elif args.cmd == "revoke":
         hub.revoke_token(op, args.token_id)
+    elif args.cmd == "conv-rename":
+        hub.rename_conversation(op, args.conversation, args.title)
+    elif args.cmd == "conv-archive":
+        hub.archive_conversation(op, args.conversation, archived=not args.undo)
+    elif args.cmd == "conv-new":
+        print(hub.new_conversation_like(op, args.like, args.title).id)
+    elif args.cmd == "conv-move":
+        print(hub.move_messages(op, args.messages, args.target))
     elif args.cmd == "handbook-export":
         from hub import export
 

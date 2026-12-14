@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -419,6 +419,36 @@ CREATE INDEX wake_beacon_participant ON wake_beacon (participant);
 -- and the method they registered with, which the token endpoint enforces.
 ALTER TABLE oauth_client ADD COLUMN secret_hash TEXT;
 ALTER TABLE oauth_client ADD COLUMN auth_method TEXT;
+""",
+    17: """
+-- Quiet conversations: archived ones stay readable but leave the main list.
+ALTER TABLE conversation ADD COLUMN archived_at TEXT;
+-- Sorting messages into topics. A message's words, sender and time stay fixed;
+-- it may change conversation only with a matching row in this append-only log,
+-- so every move is traceable and can be undone.
+CREATE TABLE message_move (
+    seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+    message   TEXT NOT NULL REFERENCES message(id),
+    from_conv TEXT NOT NULL,
+    to_conv   TEXT NOT NULL,
+    actor     TEXT NOT NULL,
+    time      TEXT NOT NULL
+);
+CREATE TRIGGER message_move_no_update BEFORE UPDATE ON message_move
+BEGIN SELECT RAISE(ABORT, 'moves are kept'); END;
+CREATE TRIGGER message_move_no_delete BEFORE DELETE ON message_move
+BEGIN SELECT RAISE(ABORT, 'moves are kept'); END;
+DROP TRIGGER message_fixed;
+CREATE TRIGGER message_fixed BEFORE UPDATE OF
+    id, sender, sender_layer, sender_role, kind, text, reply_to, assignee,
+    created_at, mentions ON message
+BEGIN SELECT RAISE(ABORT, 'messages are fixed'); END;
+CREATE TRIGGER message_moved_only_with_log BEFORE UPDATE OF conversation ON message
+WHEN NOT EXISTS (
+    SELECT 1 FROM message_move WHERE message = NEW.id AND from_conv = OLD.conversation
+    AND to_conv = NEW.conversation AND seq = (SELECT max(seq) FROM message_move)
+)
+BEGIN SELECT RAISE(ABORT, 'messages are fixed'); END;
 """,
 }
 

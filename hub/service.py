@@ -127,6 +127,7 @@ def _conversation(row: sqlite3.Row) -> Conversation:
         title=row["title"],
         created_by=row["created_by"],
         created_at=row["created_at"],
+        archived_at=row["archived_at"],
     )
 
 
@@ -696,6 +697,107 @@ class Hub:
                     )
             self._audit(actor, "conversation.start", conv.id, f"{domain} {visibility.value}")
         return conv
+
+    # -- tidying: rename, archive, move messages (trusted only) ---------------------
+
+    def _require_tidy(self, actor: Participant) -> None:
+        self._require(
+            policy.can_set_role(actor) and not actor.delegated,
+            "only a trusted participant tidies conversations",
+        )
+
+    def rename_conversation(self, actor: Participant, cid: str, title: str) -> None:
+        self._require_tidy(actor)
+        self._get_conversation(cid)
+        title = _clean(title, "title", MAX_TITLE)
+        with self._tx() as c:
+            c.execute("UPDATE conversation SET title = ? WHERE id = ?", (title, cid))
+            self._audit(actor, "conversation.rename", cid, title)
+
+    def archive_conversation(self, actor: Participant, cid: str, archived: bool = True) -> None:
+        self._require_tidy(actor)
+        self._get_conversation(cid)
+        with self._tx() as c:
+            c.execute(
+                "UPDATE conversation SET archived_at = ? WHERE id = ?",
+                (_now(self.clock) if archived else None, cid),
+            )
+            self._audit(
+                actor, "conversation.archive" if archived else "conversation.unarchive", cid
+            )
+
+    def move_messages(self, actor: Participant, ids: Sequence[str], target: str) -> int:
+        """Move messages to another conversation with the same domain and kind, so
+        nobody gains or loses sight of them. Read marks come along."""
+        self._require_tidy(actor)
+        dest = self._get_conversation(target)
+        dest_members = set(self._member_ids(target))
+        moved = 0
+        with self._tx() as c:
+            for mid in dict.fromkeys(ids):
+                row = c.execute("SELECT conversation FROM message WHERE id = ?", (mid,)).fetchone()
+                if row is None:
+                    raise NotFound(f"no such message: {mid}")
+                src = self._get_conversation(row["conversation"])
+                if src.id == dest.id:
+                    continue
+                if src.domain != dest.domain or src.visibility is not dest.visibility:
+                    raise Invalid("messages only move between conversations of the same kind")
+                if dest.visibility is not Visibility.PUBLIC and dest_members != set(
+                    self._member_ids(src.id)
+                ):
+                    raise Invalid("messages only move between conversations with the same members")
+                c.execute(
+                    "INSERT INTO message_move (message, from_conv, to_conv, actor, time)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (mid, src.id, dest.id, actor.id, _now(self.clock)),
+                )
+                c.execute("UPDATE message SET conversation = ? WHERE id = ?", (dest.id, mid))
+                # Whoever had read it in the old place has read it in the new one.
+                c.execute(
+                    "INSERT INTO conv_read (participant, conversation, seq)"
+                    " SELECT participant, ?, seq FROM conv_read WHERE conversation = ?"
+                    " ON CONFLICT (participant, conversation) DO UPDATE SET seq ="
+                    " max(conv_read.seq, excluded.seq)",
+                    (dest.id, src.id),
+                )
+                moved += 1
+            self._audit(actor, "conversation.move", target, f"{moved} messages")
+        return moved
+
+    def new_conversation_like(self, actor: Participant, like: str, title: str) -> Conversation:
+        """A new conversation with the same domain, kind and members as another,
+        to split a mixed conversation into topics."""
+        self._require_tidy(actor)
+        src = self._get_conversation(like)
+        title = _clean(title, "title", MAX_TITLE)
+        conv = replace(src, id=_new_id("c"), title=title, created_at=_now(self.clock))
+        with self._tx() as c:
+            c.execute(
+                "INSERT INTO conversation (id, domain, visibility, title, created_by, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    conv.id,
+                    conv.domain,
+                    conv.visibility.value,
+                    title,
+                    conv.created_by,
+                    conv.created_at,
+                ),
+            )
+            c.execute(
+                "INSERT INTO conversation_member SELECT ?, participant, added_by, ?"
+                " FROM conversation_member WHERE conversation = ?",
+                (conv.id, conv.created_at, src.id),
+            )
+            self._audit(actor, "conversation.split", conv.id, f"like {src.id}")
+        return conv
+
+    def _member_ids(self, cid: str) -> list[str]:
+        rows = self.conn.execute(
+            "SELECT participant FROM conversation_member WHERE conversation = ?", (cid,)
+        ).fetchall()
+        return [r["participant"] for r in rows]
 
     def invite(self, actor: Participant, cid: str, pid: str) -> None:
         conv = self._get_conversation(cid)

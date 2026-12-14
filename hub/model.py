@@ -68,6 +68,7 @@ class Conversation:
     title: str
     created_by: str
     created_at: str
+    archived_at: str | None = None
 
 
 @dataclass(frozen=True)
