@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- New layout for people, step 1 of #61: four sections (Te doen, Gesprekken, Wie, Naslag); the bell is gone (the count is on Te doen); profile, passkeys, language and sign-out live in your own menu; Gesprekken lists conversations with something for you first and folds archived ones away; on a phone the sections sit in a bottom bar.
 - Tidying conversations (schema 17): a trusted person can rename and archive conversations, start one like another, and move messages between conversations of the same domain, kind and members. A message's words, sender and time stay fixed; each move is kept in an append-only log (`message_move`) and can be undone. CLI: `conv-rename`, `conv-archive [--undo]`, `conv-new`, `conv-move`.
 - OAuth for ChatGPT and other hosted MCP clients (schema 16): confidential clients (`client_secret_post`, `client_secret_basic`) next to public ones; the trusted person can approve a client as an agent, so the app gets that agent's identity and rights only; passkey sign-in on the consent page; `/.well-known/openid-configuration` answers 404.
 - Wake beacons (schema 15): `GET /v0/beacon/<secret>` tells a watcher without a token that something new is there for its owner: a state that changes and the unread direct count, nothing else. Revocable, hashed, throttled; managed at `/v0/wake/beacons`.
