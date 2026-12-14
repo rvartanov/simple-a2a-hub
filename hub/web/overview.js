@@ -13,12 +13,11 @@ export function initOverview(ctx) {
   let filter = "all";
 
   function setBadges(total) {
-    for (const id of ["ov-count", "bell-count"]) {
+    for (const id of ["ov-count"]) {
       const b = $(id);
       b.textContent = total ? String(total) : "";
       b.hidden = !total;
     }
-    $("bell").setAttribute("aria-label", `${t("notifications")}: ${total}`);
     document.title = total ? `(${total}) Hub` : "Hub";
   }
 
@@ -156,6 +155,12 @@ export function initOverview(ctx) {
   function render() {
     if (!data) return;
     setBadges(data.total);
+    // Conversations with something for you go first in Gesprekken.
+    const counts = new Map();
+    for (const it of data.items) if (it.conversation) counts.set(it.conversation, (counts.get(it.conversation) || 0) + (it.count || 1));
+    for (const u of data.unread) counts.set(u.conversation, (counts.get(u.conversation) || 0) + u.count);
+    for (const [cid, n] of counts) if (!state.current || state.current.id !== cid) state.unread.set(cid, Math.max(n, state.unread.get(cid) || 0));
+    if (ctx.renderNav) ctx.renderNav();
     const h = new Date().getHours();
     $("ov-hello").textContent = `${t(h < 6 ? "ov-hello-n" : h < 12 ? "ov-hello-m" : h < 18 ? "ov-hello" : "ov-hello-e")} ${state.me.name}`;
     $("ov-sub").textContent = data.total ? t("ov-sub-n").replace("{n}", data.total) : t("ov-sub-0");
@@ -218,7 +223,7 @@ export function initOverview(ctx) {
   function showOverview() {
     $("ov").hidden = false;
     $("layout").hidden = true;
-    for (const id of ["tab-ov", "tab-conv", "tab-hb"]) $(id).setAttribute("aria-pressed", String(id === "tab-ov"));
+    for (const id of ["tab-ov", "tab-conv", "tab-who", "tab-hb"]) $(id).setAttribute("aria-pressed", String(id === "tab-ov"));
     refresh();
     $("ov-hello").focus();
   }
@@ -230,10 +235,10 @@ export function initOverview(ctx) {
   }
 
   $("tab-ov").addEventListener("click", showOverview);
-  $("bell").addEventListener("click", showOverview);
   // The other tabs (handled in app.js and handbook.js) leave the overview.
   $("tab-conv").addEventListener("click", showMain);
   $("tab-hb").addEventListener("click", showMain);
+  $("tab-who").addEventListener("click", showMain);
   $("whoami").addEventListener("click", showMain);
 
   let timer = null;

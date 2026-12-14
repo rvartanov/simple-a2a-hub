@@ -348,14 +348,20 @@ export function initHandbook(ctx) {
     }
   }
 
-  function setPart(handbook) {
-    $("tab-conv").setAttribute("aria-pressed", String(!handbook));
+  // Three parts share the layout: conversations, people (Wie) and the handbook (Naslag).
+  function setPart(part) {
+    const handbook = part === "hb";
+    const who = part === "who";
+    $("tab-conv").setAttribute("aria-pressed", String(part === "conv"));
+    $("tab-who").setAttribute("aria-pressed", String(who));
     $("tab-hb").setAttribute("aria-pressed", String(handbook));
-    $("nav-conv").hidden = handbook;
+    $("nav-conv").hidden = part !== "conv";
+    $("nav-who").hidden = !who;
     $("nav-hb").hidden = !handbook;
     $("hb").hidden = !handbook;
-    $("conv").hidden = handbook || Boolean(state.profile);
-    $("profile").hidden = handbook || !state.profile;
+    $("conv").hidden = part !== "conv";
+    $("profile").hidden = !who || !state.profile;
+    if (part === "conv") state.profile = null;
     $("layout").classList.remove("open");
     if (handbook) {
       hb.writer = state.me.role === "admin" || state.me.role === "trusted";
@@ -365,8 +371,9 @@ export function initHandbook(ctx) {
     }
   }
 
-  $("tab-conv").addEventListener("click", () => setPart(false));
-  $("tab-hb").addEventListener("click", () => setPart(true));
+  $("tab-conv").addEventListener("click", () => setPart("conv"));
+  $("tab-who").addEventListener("click", () => setPart("who"));
+  $("tab-hb").addEventListener("click", () => setPart("hb"));
   $("hb-edit").addEventListener("click", () => edit(false));
   $("hb-new").addEventListener("click", () => edit(true));
   $("hb-history").addEventListener("click", openHistory);

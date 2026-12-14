@@ -10,7 +10,7 @@ let overview = null;
 const T = {
   nl: {
     onthispage: "Op deze pagina", "pk-or": "Of", "pk-signin": "Inloggen met passkey", profile: "Profiel", "pk-title": "Passkeys", "pk-explain": "Log in met je vingerafdruk, gezicht of pincode in plaats van een token.", "pk-name": "Naam van dit apparaat", "pk-add": "Passkey toevoegen", "pk-none": "Nog geen passkeys.", "pk-used": "laatst gebruikt", "pk-never": "nog niet gebruikt", "pk-remove": "Verwijderen", "pk-confirm": "Deze passkey verwijderen? Je wordt op dat apparaat uitgelogd.", "pk-failed": "Dat lukte niet. Probeer het nog eens, of log in met je token.", "pk-unavailable": "Passkeys werken alleen op het adres hub.megavibe.nl.", part_of: "Onderdeel van MegaVibe", from: "Van", updated: "Bijgewerkt", by: "door", lastchange: "Laatste wijziging", why: "Waarom", added: "Dit komt erbij", newtext: "De nieuwe tekst", removed: "Dit verdwijnt", technical: "Technische vergelijking",
-    overview: "Overzicht", notifications: "Meldingen", "ov-hello": "Goedemiddag,", "ov-hello-m": "Goedemorgen,", "ov-hello-e": "Goedenavond,", "ov-hello-n": "Goedenacht,", "ov-sub-n": "Er wacht {n} op jou.", "ov-sub-0": "Er wacht niets op jou.", "ov-f-all": "Alles", "ov-f-decide": "Beslissen", "ov-f-mention": "Aan jou", "ov-f-task": "Taken", "ov-f-waiting": "Wacht op jou", "ov-proposal": "Voorstel", "ov-route": "Wekroute", "ov-foryou": "Bericht aan jou", "ov-foryou-n": "berichten aan jou", "ov-task": "Opdracht", "ov-waiting": "Openstaand punt", "ov-change-to": "Wijziging van", "ov-view": "Bekijken", "ov-open": "Openen", "ov-read": "Gelezen", "ov-close": "Afronden", "ov-later": "Later", "accept-task": "Aannemen", "refuse-route": "Weigeren", approve: "Goedkeuren", "ov-did-accept": "Gedaan.", "ov-did-reject": "Afgewezen.", "ov-did-approve": "Goedgekeurd.", "ov-did-refuse": "Geweigerd.", "ov-did-read": "Gelezen.", "ov-did-done": "Klaar.", "ov-did-close": "Afgerond.", "ov-did-later-tomorrow": "Komt morgen om 8 uur terug.", "ov-did-later-week": "Komt over een week om 8 uur terug.", "ov-did-back": "Staat weer in je lijst.", "ov-later-tomorrow": "Tot morgen", "ov-later-week": "Tot volgende week", "ov-back-at": "Uitgesteld, komt terug op", "ov-back-now": "Nu terugzetten", "ov-f-later": "Later", "ov-later-n": "{n} uitgesteld: bekijk ze", "ov-overdue": "al een week uitgesteld", "ov-empty": "Niets dat op jou wacht.", "ov-q-rule": "Huisregel wijzigen in \u201c{page}\u201d?", "ov-q-page": "Pagina \u201c{page}\u201d wijzigen?", "ov-q-newpage": "Nieuwe pagina \u201c{page}\u201d toevoegen?", "ov-q-route": "Mag {who} gewekt worden via {host}?", "ov-route-detail": "Soort: {kind}. Adres: {url}", "ov-why": "Waarom", "ov-added": "Dit komt erbij", "ov-newtext": "De nieuwe tekst", "ov-removed": "Dit verdwijnt", "ov-more": "En nog {n} regels: zie het hele voorstel.", "ov-source": "Bron", "ov-since": "Open sinds", "ov-view-full": "Hele voorstel", "ov-unread": "Ongelezen in gesprekken", "ov-noother": "Alles gelezen.",
+    overview: "Overzicht", todo: "Te doen", menu: "menu", who: "Wie", reference: "Naslag", sections: "Onderdelen", foryou: "Met iets voor jou", archived: "Gearchiveerd", myprofile: "Mijn profiel en passkeys", notifications: "Meldingen", "ov-hello": "Goedemiddag,", "ov-hello-m": "Goedemorgen,", "ov-hello-e": "Goedenavond,", "ov-hello-n": "Goedenacht,", "ov-sub-n": "Er wacht {n} op jou.", "ov-sub-0": "Er wacht niets op jou.", "ov-f-all": "Alles", "ov-f-decide": "Beslissen", "ov-f-mention": "Aan jou", "ov-f-task": "Taken", "ov-f-waiting": "Wacht op jou", "ov-proposal": "Voorstel", "ov-route": "Wekroute", "ov-foryou": "Bericht aan jou", "ov-foryou-n": "berichten aan jou", "ov-task": "Opdracht", "ov-waiting": "Openstaand punt", "ov-change-to": "Wijziging van", "ov-view": "Bekijken", "ov-open": "Openen", "ov-read": "Gelezen", "ov-close": "Afronden", "ov-later": "Later", "accept-task": "Aannemen", "refuse-route": "Weigeren", approve: "Goedkeuren", "ov-did-accept": "Gedaan.", "ov-did-reject": "Afgewezen.", "ov-did-approve": "Goedgekeurd.", "ov-did-refuse": "Geweigerd.", "ov-did-read": "Gelezen.", "ov-did-done": "Klaar.", "ov-did-close": "Afgerond.", "ov-did-later-tomorrow": "Komt morgen om 8 uur terug.", "ov-did-later-week": "Komt over een week om 8 uur terug.", "ov-did-back": "Staat weer in je lijst.", "ov-later-tomorrow": "Tot morgen", "ov-later-week": "Tot volgende week", "ov-back-at": "Uitgesteld, komt terug op", "ov-back-now": "Nu terugzetten", "ov-f-later": "Later", "ov-later-n": "{n} uitgesteld: bekijk ze", "ov-overdue": "al een week uitgesteld", "ov-empty": "Niets dat op jou wacht.", "ov-q-rule": "Huisregel wijzigen in \u201c{page}\u201d?", "ov-q-page": "Pagina \u201c{page}\u201d wijzigen?", "ov-q-newpage": "Nieuwe pagina \u201c{page}\u201d toevoegen?", "ov-q-route": "Mag {who} gewekt worden via {host}?", "ov-route-detail": "Soort: {kind}. Adres: {url}", "ov-why": "Waarom", "ov-added": "Dit komt erbij", "ov-newtext": "De nieuwe tekst", "ov-removed": "Dit verdwijnt", "ov-more": "En nog {n} regels: zie het hele voorstel.", "ov-source": "Bron", "ov-since": "Open sinds", "ov-view-full": "Hele voorstel", "ov-unread": "Ongelezen in gesprekken", "ov-noother": "Alles gelezen.",
     skip: "Naar berichten", back: "Terug", handbook: "Handboek", registers: "Registers", register: "register", checks: "Controles", key: "Sleutel", noentries: "Nog geen regels.", addentry: "Nieuwe regel", retire: "Buiten gebruik", commas: "met komma's", allgood: "Niets te melden.", propose: "Voorstel doen", proposals: "Voorstellen", proposal: "Voorstel", openproposals: "open voorstellen", noproposals: "Geen open voorstellen.", accept: "Goedkeuren", reject: "Afwijzen", withdraw: "Intrekken", status_open: "open", status_accepted: "goedgekeurd", status_rejected: "afgewezen", status_withdrawn: "ingetrokken", log: "Logboek", kind_note: "notitie", kind_change: "wijziging", kind_decision: "besluit", kind_incident: "incident", nolog: "Nog niets in het logboek.", search: "Zoeken", newpage: "Nieuwe pagina", history: "Geschiedenis", changes: "Wijzigingen", restore: "Deze versie terugzetten", path: "Pad", text: "Tekst (Markdown)", reason: "Waarom deze wijziging?", cancel: "Annuleren", version: "versie", oldversion: "oude versie, nu", nopages: "Nog geen pagina's.", nohits: "Niets gevonden.", nochange: "Geen verschil.", firstversion: "Eerste versie.", people: "Deelnemers", "pf-domains": "Domeinen", "pf-about": "Over", "pf-contact": "Bereikbaar", "pf-about-edit": "Wie ben je en wat doe je?", "pf-contact-edit": "Hoe en wanneer ben je bereikbaar?", save: "Opslaan", edit: "Bewerken", saved: "Opgeslagen.", human: "mens", agent: "agent", since: "lid sinds", lastmsg: "laatste bericht", blocked: "geblokkeerd", nodomains: "Geen domeinen.", token: "Token", signin: "Inloggen", signout: "Uitloggen",
     conversations: "Gesprekken", newconv: "Nieuw gesprek", domain: "Domein", visibility: "Soort",
     public: "Openbaar", circle: "Besloten kring", private: "Privé", title: "Titel",
@@ -27,7 +27,7 @@ const T = {
   },
   en: {
     onthispage: "On this page", "pk-or": "Or", "pk-signin": "Sign in with a passkey", profile: "Profile", "pk-title": "Passkeys", "pk-explain": "Sign in with your fingerprint, face or PIN instead of a token.", "pk-name": "Name of this device", "pk-add": "Add passkey", "pk-none": "No passkeys yet.", "pk-used": "last used", "pk-never": "not used yet", "pk-remove": "Remove", "pk-confirm": "Remove this passkey? You will be signed out on that device.", "pk-failed": "That did not work. Try again, or sign in with your token.", "pk-unavailable": "Passkeys only work at the address hub.megavibe.nl.", part_of: "Part of MegaVibe", from: "From", updated: "Updated", by: "by", lastchange: "Last change", why: "Why", added: "This is added", newtext: "The new text", removed: "This goes", technical: "Technical comparison",
-    overview: "Overview", notifications: "Notifications", "ov-hello": "Good afternoon,", "ov-hello-m": "Good morning,", "ov-hello-e": "Good evening,", "ov-hello-n": "Hello,", "ov-sub-n": "{n} things wait for you.", "ov-sub-0": "Nothing waits for you.", "ov-f-all": "All", "ov-f-decide": "Decide", "ov-f-mention": "For you", "ov-f-task": "Tasks", "ov-f-waiting": "Waiting on you", "ov-proposal": "Proposal", "ov-route": "Wake route", "ov-foryou": "Message for you", "ov-foryou-n": "messages for you", "ov-task": "Task", "ov-waiting": "Open point", "ov-change-to": "Change to", "ov-view": "View", "ov-open": "Open", "ov-read": "Mark read", "ov-close": "Close", "ov-later": "Later", "accept-task": "Accept", "refuse-route": "Refuse", approve: "Approve", "ov-did-accept": "Done.", "ov-did-reject": "Rejected.", "ov-did-approve": "Approved.", "ov-did-refuse": "Refused.", "ov-did-read": "Read.", "ov-did-done": "Done.", "ov-did-close": "Closed.", "ov-did-later-tomorrow": "Back tomorrow at 8.", "ov-did-later-week": "Back in a week at 8.", "ov-did-back": "Back in your list.", "ov-later-tomorrow": "Until tomorrow", "ov-later-week": "Until next week", "ov-back-at": "Set aside, back on", "ov-back-now": "Bring back now", "ov-f-later": "Later", "ov-later-n": "{n} set aside: see them", "ov-overdue": "set aside for a week", "ov-empty": "Nothing waits for you.", "ov-q-rule": "Change the house rule \u201c{page}\u201d?", "ov-q-page": "Change the page \u201c{page}\u201d?", "ov-q-newpage": "Add the new page \u201c{page}\u201d?", "ov-q-route": "May {who} be woken through {host}?", "ov-route-detail": "Kind: {kind}. Address: {url}", "ov-why": "Why", "ov-added": "This is added", "ov-newtext": "The new text", "ov-removed": "This goes", "ov-more": "And {n} more lines: see the whole proposal.", "ov-source": "Source", "ov-since": "Open since", "ov-view-full": "Whole proposal", "ov-unread": "Unread in conversations", "ov-noother": "All read.",
+    overview: "Overview", todo: "To do", menu: "menu", who: "People", reference: "Reference", sections: "Sections", foryou: "Something for you", archived: "Archived", myprofile: "My profile and passkeys", notifications: "Notifications", "ov-hello": "Good afternoon,", "ov-hello-m": "Good morning,", "ov-hello-e": "Good evening,", "ov-hello-n": "Hello,", "ov-sub-n": "{n} things wait for you.", "ov-sub-0": "Nothing waits for you.", "ov-f-all": "All", "ov-f-decide": "Decide", "ov-f-mention": "For you", "ov-f-task": "Tasks", "ov-f-waiting": "Waiting on you", "ov-proposal": "Proposal", "ov-route": "Wake route", "ov-foryou": "Message for you", "ov-foryou-n": "messages for you", "ov-task": "Task", "ov-waiting": "Open point", "ov-change-to": "Change to", "ov-view": "View", "ov-open": "Open", "ov-read": "Mark read", "ov-close": "Close", "ov-later": "Later", "accept-task": "Accept", "refuse-route": "Refuse", approve: "Approve", "ov-did-accept": "Done.", "ov-did-reject": "Rejected.", "ov-did-approve": "Approved.", "ov-did-refuse": "Refused.", "ov-did-read": "Read.", "ov-did-done": "Done.", "ov-did-close": "Closed.", "ov-did-later-tomorrow": "Back tomorrow at 8.", "ov-did-later-week": "Back in a week at 8.", "ov-did-back": "Back in your list.", "ov-later-tomorrow": "Until tomorrow", "ov-later-week": "Until next week", "ov-back-at": "Set aside, back on", "ov-back-now": "Bring back now", "ov-f-later": "Later", "ov-later-n": "{n} set aside: see them", "ov-overdue": "set aside for a week", "ov-empty": "Nothing waits for you.", "ov-q-rule": "Change the house rule \u201c{page}\u201d?", "ov-q-page": "Change the page \u201c{page}\u201d?", "ov-q-newpage": "Add the new page \u201c{page}\u201d?", "ov-q-route": "May {who} be woken through {host}?", "ov-route-detail": "Kind: {kind}. Address: {url}", "ov-why": "Why", "ov-added": "This is added", "ov-newtext": "The new text", "ov-removed": "This goes", "ov-more": "And {n} more lines: see the whole proposal.", "ov-source": "Source", "ov-since": "Open since", "ov-view-full": "Whole proposal", "ov-unread": "Unread in conversations", "ov-noother": "All read.",
     skip: "Skip to messages", back: "Back", handbook: "Handbook", registers: "Registers", register: "register", checks: "Checks", key: "Key", noentries: "No entries yet.", addentry: "New entry", retire: "Retire", commas: "comma separated", allgood: "Nothing to report.", propose: "Propose a change", proposals: "Proposals", proposal: "Proposal", openproposals: "open proposals", noproposals: "No open proposals.", accept: "Accept", reject: "Reject", withdraw: "Withdraw", status_open: "open", status_accepted: "accepted", status_rejected: "rejected", status_withdrawn: "withdrawn", log: "Log", kind_note: "note", kind_change: "change", kind_decision: "decision", kind_incident: "incident", nolog: "Nothing in the log yet.", search: "Search", newpage: "New page", history: "History", changes: "Changes", restore: "Restore this version", path: "Path", text: "Text (Markdown)", reason: "Why this change?", cancel: "Cancel", version: "version", oldversion: "old version, now", nopages: "No pages yet.", nohits: "Nothing found.", nochange: "No difference.", firstversion: "First version.", people: "Participants", "pf-domains": "Domains", "pf-about": "About", "pf-contact": "How to reach", "pf-about-edit": "Who are you and what do you do?", "pf-contact-edit": "How and when can people reach you?", save: "Save", edit: "Edit", saved: "Saved.", human: "human", agent: "agent", since: "member since", lastmsg: "last message", blocked: "blocked", nodomains: "No domains.", token: "Token", signin: "Sign in", signout: "Sign out",
     conversations: "Conversations", newconv: "New conversation", domain: "Domain",
     visibility: "Kind", public: "Public", circle: "Closed circle", private: "Private",
@@ -61,6 +61,7 @@ function applyLang() {
   document.documentElement.lang = lang;
   $("lang").textContent = lang === "nl" ? "EN" : "NL";
   document.querySelectorAll("[data-t]").forEach((n) => { n.textContent = t(n.dataset.t); });
+  $("sections").setAttribute("aria-label", t("sections"));
   if (state.me) { if (overview) overview.refresh(); renderMe(); renderNav(); renderPeople(); if (state.current) openConv(state.current.id); if (state.profile) openProfile(state.profile); }
 }
 
@@ -91,32 +92,56 @@ function avatar(id, large) {
 
 function renderMe() {
   const me = state.me;
-  $("whoami").replaceChildren(avatar(me.id), el("span", ` ${me.name} · ${t(me.role)}`, "who-text"));
-  $("whoami").setAttribute("aria-label", `${me.name} · ${t("profile")}`);
+  $("menu-btn").replaceChildren(avatar(me.id));
+  $("menu-btn").setAttribute("aria-label", `${me.name} · ${t("menu")}`);
+  $("whoami").textContent = t("myprofile");
 }
 
+function convButton(c) {
+  const li = el("li");
+  const b = el("button");
+  b.type = "button";
+  b.append(el("span", c.title, "grow"), el("span", t(c.visibility), "badge"));
+  const n = state.unread.get(c.id) || 0;
+  if (n) b.append(el("span", `${n}`, "badge unread"));
+  if (state.current && state.current.id === c.id) b.setAttribute("aria-current", "true");
+  b.addEventListener("click", () => openConv(c.id));
+  li.append(b);
+  return li;
+}
+
+// Conversations with something unread first, then the rest by domain;
+// archived ones fold away at the end.
 function renderNav() {
   const list = $("conversations");
   list.replaceChildren();
+  const open = state.convs.filter((c) => !c.archived_at);
+  const archived = state.convs.filter((c) => c.archived_at);
+  const fresh = open.filter((c) => state.unread.get(c.id));
+  if (fresh.length) {
+    list.append(el("li", t("foryou"), "domain"));
+    for (const c of fresh) list.append(convButton(c));
+  }
   const byDomain = new Map();
-  for (const c of state.convs) {
+  for (const c of open) {
+    if (fresh.includes(c)) continue;
     if (!byDomain.has(c.domain)) byDomain.set(c.domain, []);
     byDomain.get(c.domain).push(c);
   }
   for (const [domain, convs] of [...byDomain].sort()) {
     list.append(el("li", domain, "domain"));
-    for (const c of convs) {
-      const li = el("li");
-      const b = el("button");
-      b.type = "button";
-      b.append(el("span", c.title, "grow"), el("span", t(c.visibility), "badge"));
-      const n = state.unread.get(c.id) || 0;
-      if (n) b.append(el("span", `${n}`, "badge unread"));
-      if (state.current && state.current.id === c.id) b.setAttribute("aria-current", "true");
-      b.addEventListener("click", () => openConv(c.id));
-      li.append(b);
-      list.append(li);
-    }
+    for (const c of convs) list.append(convButton(c));
+  }
+  if (archived.length) {
+    const li = el("li");
+    const box = el("details", null, "ds-collapsible");
+    if (state.current && archived.some((c) => c.id === state.current.id)) box.open = true;
+    box.append(el("summary", `${t("archived")} (${archived.length})`));
+    const inner = el("ul", null, "list");
+    for (const c of archived) inner.append(convButton(c));
+    box.append(inner);
+    li.append(box);
+    list.append(li);
   }
 }
 
@@ -143,7 +168,7 @@ function canEdit(p) {
 }
 
 async function openProfile(id) {
-  if ($("tab-conv").getAttribute("aria-pressed") !== "true") $("tab-conv").click();
+  if ($("tab-who").getAttribute("aria-pressed") !== "true") $("tab-who").click();
   const p = await api("GET", `/v0/participants/${encodeURIComponent(id)}`);
   state.profile = id;
   state.current = null;
@@ -440,7 +465,12 @@ $("pf-back").addEventListener("click", () => {
   renderNav();
 });
 
-$("whoami").addEventListener("click", () => openProfile(state.me.id));
+// Wie opens on your own profile on a wide screen; on a phone the list comes first.
+$("tab-who").addEventListener("click", () => {
+  if (!state.profile && state.me && window.innerWidth > 600) openProfile(state.me.id);
+});
+
+$("whoami").addEventListener("click", () => { $("menu").open = false; openProfile(state.me.id); });
 
 $("pf-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -458,6 +488,7 @@ $("lang").addEventListener("click", () => {
   lang = lang === "nl" ? "en" : "nl";
   localStorage.setItem("hub-lang", lang);
   applyLang();
+  $("menu").open = false;
 });
 
 $("kind").addEventListener("change", () => {
@@ -534,6 +565,6 @@ async function joinFromLink() {
 }
 
 const hbApi = initHandbook({ $, el, t, api, name, state });
-overview = initOverview({ $, el, t, api, name, state, openConv, openProposal: hbApi.openProposal });
+overview = initOverview({ $, el, t, api, name, state, openConv, renderNav, openProposal: hbApi.openProposal });
 applyLang();
 joinFromLink().finally(boot);

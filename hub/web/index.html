@@ -37,16 +37,21 @@
 <div id="app" hidden>
   <header class="hub-top">
     <span class="ds-brand"><img class="hub-mark" src="/static/icons/icon-192.png" alt="">Hub</span>
-    <div class="hub-tabs" role="group" aria-label="Onderdeel">
-      <button id="tab-ov" class="ds-btn" type="button" aria-pressed="true"><span data-t="overview">Overzicht</span> <span id="ov-count" class="badge unread" hidden></span></button>
+    <nav class="hub-tabs" id="sections" aria-label="Onderdelen">
+      <button id="tab-ov" class="ds-btn" type="button" aria-pressed="true"><span data-t="todo">Te doen</span> <span id="ov-count" class="badge unread" hidden></span></button>
       <button id="tab-conv" class="ds-btn" type="button" aria-pressed="false" data-t="conversations">Gesprekken</button>
-      <button id="tab-hb" class="ds-btn" type="button" aria-pressed="false" data-t="handbook">Handboek</button>
-    </div>
-    <button id="bell" class="ds-btn bell" type="button" aria-label="Meldingen"><span class="bell-icon" aria-hidden="true"></span><span id="bell-count" class="badge unread" hidden></span></button>
-    <button id="whoami" class="ds-link-btn meta" type="button"></button>
+      <button id="tab-who" class="ds-btn" type="button" aria-pressed="false" data-t="who">Wie</button>
+      <button id="tab-hb" class="ds-btn" type="button" aria-pressed="false" data-t="reference">Naslag</button>
+    </nav>
     <span id="live" class="meta" role="status"></span>
-    <button id="lang" class="ds-btn" type="button" aria-label="Language">EN</button>
-    <button id="signout" class="ds-btn" type="button" data-t="signout">Uitloggen</button>
+    <details id="menu" class="hub-menu">
+      <summary id="menu-btn" class="ds-btn" aria-label="Menu"></summary>
+      <div class="hub-menu-list stack">
+        <button id="whoami" class="ds-btn" type="button"></button>
+        <button id="lang" class="ds-btn" type="button" aria-label="Language">EN</button>
+        <button id="signout" class="ds-btn" type="button" data-t="signout">Uitloggen</button>
+      </div>
+    </details>
   </header>
   <main id="ov" class="ov" aria-labelledby="ov-hello">
     <div class="ov-main">
@@ -77,11 +82,13 @@
           <button id="hb-new" class="ds-btn" type="button" data-t="newpage" hidden>Nieuwe pagina</button>
         </div>
       </div>
+      <div id="nav-who" hidden>
+        <h2 id="people-title" data-t="who">Wie</h2>
+        <ul id="people" class="list" aria-labelledby="people-title"></ul>
+      </div>
       <div id="nav-conv">
       <h2 id="nav-title" data-t="conversations">Gesprekken</h2>
       <ul id="conversations" class="list"></ul>
-      <h2 id="people-title" data-t="people">Deelnemers</h2>
-      <ul id="people" class="list" aria-labelledby="people-title"></ul>
       <details id="new-conv" class="ds-collapsible">
         <summary data-t="newconv">Nieuw gesprek</summary>
         <form id="new-form" class="stack">
