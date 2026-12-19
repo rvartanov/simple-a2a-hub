@@ -319,10 +319,17 @@ class Hub:
             raise Invalid("only an agent can be linked to an MVD role")
         subject = _clean(subject, "subject", MAX_NAME)
         role = _clean(role, "role", MAX_NAME)
-        if self.conn.execute("SELECT 1 FROM mvd_link WHERE subject = ?", (subject,)).fetchone():
-            raise Invalid("this MVD role is already linked; revoke its link token first")
         tid = _new_id("t")
         with self._tx() as c:
+            old = c.execute(
+                "SELECT t.revoked_at FROM mvd_link l JOIN token t ON t.id = l.token"
+                " WHERE l.subject = ?",
+                (subject,),
+            ).fetchone()
+            if old is not None and old["revoked_at"] is None:
+                raise Invalid("this MVD role is already linked; revoke its link token first")
+            # A revoked link gives way; its token row and the audit stay.
+            c.execute("DELETE FROM mvd_link WHERE subject = ?", (subject,))
             c.execute(
                 "INSERT INTO token (id, participant, hash, label, created_at, expires_at) "
                 "VALUES (?, ?, ?, ?, ?, NULL)",
@@ -519,6 +526,7 @@ class Hub:
         # A token acts as its participant, private chats included. Only a trusted
         # participant (or the local operator) mints one, so an admin cannot
         # impersonate anyone.
+        self._require(not actor.mvd, "not with an MVD proof")
         self._require(policy.can_set_role(actor), "only a trusted participant issues tokens")
         label = _clean(label, "label", MAX_NAME)
         if days is not None and not 1 <= days <= 366:

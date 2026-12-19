@@ -15,6 +15,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from hub import wake
 from hub.api import make_app
 from hub.cli import main
 from hub.mvd import Proofs, looks_like_jwt
@@ -119,6 +120,31 @@ def test_revoking_the_link_token_ends_the_link(world: World) -> None:
     tid = hub.link_mvd(world.trusted, world.ops.id, SUBJECT, "director")
     hub.revoke_token(world.trusted, tid)
     assert hub.authenticate(proof()) is None
+
+
+def test_a_revoked_link_can_be_made_again(world: World) -> None:
+    hub = with_proofs(world)
+    first = hub.link_mvd(world.trusted, world.ops.id, SUBJECT, "director")
+    hub.revoke_token(world.trusted, first)
+    second = hub.link_mvd(world.trusted, world.viewer.id, SUBJECT, "director")
+    actor = hub.authenticate(proof())
+    assert actor is not None
+    assert actor.id == world.viewer.id
+    assert actor.token == second
+    old = hub.conn.execute("SELECT revoked_at FROM token WHERE id = ?", (first,)).fetchone()
+    assert old["revoked_at"] is not None  # kept, with its audit
+
+
+def test_a_proof_cannot_add_wake_routes_by_any_path(world: World) -> None:
+    hub = with_proofs(world)
+    hub.link_mvd(world.trusted, world.ops.id, SUBJECT, "director")
+    actor = hub.authenticate(proof())
+    assert actor is not None
+    # MCP's hub_wake_routes calls these same functions.
+    with pytest.raises(Forbidden, match="MVD proof"):
+        wake.add_route(hub, actor, "webhook", "https://hooks.example.test/x")
+    with pytest.raises(Forbidden, match="MVD proof"):
+        hub.issue_token(actor, actor.id, "x")
 
 
 def test_a_blocked_participant_is_refused(world: World) -> None:
