@@ -55,6 +55,14 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - **Approve as an agent.** The trusted person sees "Allow as" on the consent page and can pick an active agent with the role member (never an admin). The grant then belongs to that agent and carries only its rights. It hangs on a token of its own for the agent (label `oauth approval: <client>`, at most 90 days), so revoking that token or blocking the agent ends it. The page asks for an explicit choice; nothing is preselected. A role change of the agent ends its grants, and revoking or blocking the approving person (or the end of their token) ends them too. A confidential client must authenticate the way it registered (body or Basic, not both). Use this to give ChatGPT its own identity: add the hub as an MCP server at `https://<hub>/mcp` with OAuth, sign in on the consent page with a passkey or token, choose the agent, and allow.
 - A token an app got through OAuth cannot start a browser session, issue tokens or set webhooks. Revoking a token also revokes every grant that hangs on it. Clients nobody approved within a day are removed.
 
+## MVD proofs for agents
+
+- An agent can show a short token from the MegaVibe Dashboard (MVD) instead of a hub token ([ADR 0004](adr/0004-mvd-proofs.md)). Turn it on with `HUB_MVD_ISSUER=https://<mvd>` for `hub serve`; `HUB_MVD_AUDIENCE` is the hub's audience at MVD (default `service:hub`). In MVD, register the hub as a service with that name and grant the role `core.service.use` on it.
+- The agent gets the token from MVD's token endpoint (token exchange, audience `service:hub`) and sends it as `Authorization: Bearer <token>`, also to `/mcp`. It lasts five minutes; the agent fetches a new one.
+- The hub checks it with MVD's keys (kept at most five minutes) and maps the role to an agent participant. A valid proof that is not linked yet is refused and logged with the role's name and its subject. Link it once: `hub mvd-link "<agent>" --subject <subject> --role <role>`. It prints the id of the link's token; `hub revoke <id>` ends the link. A trusted participant can do the same through the service.
+- With a proof an agent has its own rights, but cannot issue tokens, manage passkeys or beacons, set webhooks or wake routes, or start a browser session.
+- Rollback: unset `HUB_MVD_ISSUER` and restart.
+
 ## On the internet
 
 - The hub may sit behind a public TLS proxy (for example Tailscale Funnel). Set `HUB_PUBLIC_URL` to the public address; OAuth uses it as issuer.

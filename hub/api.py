@@ -757,8 +757,8 @@ def _passkey_routes(
     public_url: str | None,
 ) -> Iterable[bytes]:
     """Your own passkeys: list, add (options, then the answer), remove."""
-    if environ.get("hub.delegated"):
-        raise Forbidden("not with a token given to an app")
+    if environ.get("hub.delegated") or environ.get("hub.short"):
+        raise Forbidden("not with a token given to an app or an MVD proof")
     if path == "/v0/passkeys" and method == "GET":
         return _reply(start, 200, {"passkeys": passkeys.list_own(hub, actor)})
     if path == "/v0/passkeys/options" and method == "POST":
@@ -797,6 +797,9 @@ def _actor(hub: Hub, environ: Environ, method: str) -> tuple[Participant, Rechec
             raise Unauthorized("unknown, expired or revoked token")
         if hub.is_delegated(token):
             environ["hub.delegated"] = True
+        if actor.mvd:
+            # A five-minute MVD proof must not mint what outlives it (ADR 0004).
+            environ["hub.short"] = True
         return actor, lambda h: h.authenticate(token)
     sid = _cookie(environ)
     if sid:
@@ -1130,7 +1133,7 @@ def make_app(
                     match = pattern.match(path)
                     if match and m == method:
                         body = _read_body(environ) if method in ("POST", "PUT") else {}
-                        if environ.get("hub.delegated") and (
+                        if (environ.get("hub.delegated") or environ.get("hub.short")) and (
                             path.endswith("/tokens")
                             or path == "/v0/aria/check"
                             or "webhook_url" in body

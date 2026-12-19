@@ -11,7 +11,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -449,6 +449,17 @@ WHEN NOT EXISTS (
     AND to_conv = NEW.conversation AND seq = (SELECT max(seq) FROM message_move)
 )
 BEGIN SELECT RAISE(ABORT, 'messages are fixed'); END;
+""",
+    18: """
+-- MVD proofs (ADR 0004): an MVD role, by the id MVD gives it for the hub, acts as
+-- one participant. Each link hangs on a token row that is never handed out:
+-- revoking that token ends the link, and the audit names it like any token.
+CREATE TABLE mvd_link (
+    subject    TEXT PRIMARY KEY,
+    token      TEXT NOT NULL UNIQUE REFERENCES token(id),
+    role       TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """,
 }
 

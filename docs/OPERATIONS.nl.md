@@ -53,6 +53,14 @@ uv run hub serve --host 127.0.0.1 --port 8470
 - Gehoste connectors (claude.ai, ChatGPT) hebben een hub nodig die vanaf internet bereikbaar is. Dat is een aparte beslissing; in het tailnet kunnen alleen lokale clients OAuth gebruiken.
 - Een token dat een app via OAuth kreeg, kan geen browsersessie starten, geen tokens uitgeven en geen webhooks zetten. Een token intrekken trekt ook elke toegang in die eraan hangt. Clients die binnen een dag niemand goedkeurt, worden verwijderd.
 
+## MVD-bewijzen voor agents
+
+- Een agent kan in plaats van een hubtoken een kort token van het MegaVibe Dashboard (MVD) laten zien ([ADR 0004](adr/0004-mvd-proofs.md)). Zet het aan met `HUB_MVD_ISSUER=https://<mvd>` voor `hub serve`; `HUB_MVD_AUDIENCE` is de ontvanger van de hub bij MVD (standaard `service:hub`). Registreer in MVD de hub als dienst met die naam en geef de rol `core.service.use` daarop.
+- De agent haalt het token bij het tokenadres van MVD (token exchange, ontvanger `service:hub`) en stuurt het als `Authorization: Bearer <token>`, ook naar `/mcp`. Het geldt vijf minuten; de agent haalt dan een nieuw.
+- De hub controleert het met de sleutels van MVD (hooguit vijf minuten bewaard) en koppelt de rol aan een agent. Een geldig bewijs dat nog niet gekoppeld is, wordt geweigerd en gelogd met de naam en het subject van de rol. Koppel het eenmalig: `hub mvd-link "<agent>" --subject <subject> --role <rol>`. Dat toont het id van het koppeltoken; `hub revoke <id>` beëindigt de koppeling. Een vertrouwde deelnemer kan hetzelfde via de dienst.
+- Met een bewijs heeft een agent zijn eigen rechten, maar kan hij geen tokens uitgeven, passkeys of bakens beheren, webhooks of wekroutes instellen, of een browsersessie starten.
+- Terugdraaien: haal `HUB_MVD_ISSUER` weg en herstart.
+
 ## Op internet
 
 - De hub mag achter een publieke TLS-proxy staan (bijvoorbeeld Tailscale Funnel). Zet `HUB_PUBLIC_URL` op het publieke adres; OAuth gebruikt dat als issuer.

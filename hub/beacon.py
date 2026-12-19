@@ -28,8 +28,8 @@ MAX_LABEL = 60
 
 
 def _own(actor: Participant) -> None:
-    if actor.delegated:
-        raise Forbidden("an app token cannot manage beacons")
+    if actor.delegated or actor.mvd:
+        raise Forbidden("an app token or MVD proof cannot manage beacons")
 
 
 def create(hub: Hub, actor: Participant, label: str) -> dict[str, Any]:
@@ -68,8 +68,8 @@ def list_own(hub: Hub, actor: Participant) -> list[dict[str, Any]]:
 
 def revoke(hub: Hub, actor: Participant, bid: str) -> None:
     """The owner revokes its own beacon; the trusted human may revoke any."""
-    if actor.delegated:
-        raise Forbidden("an app token cannot manage beacons")
+    if actor.delegated or actor.mvd:
+        raise Forbidden("an app token or MVD proof cannot manage beacons")
     row = hub.conn.execute(
         "SELECT participant FROM wake_beacon WHERE id = ? AND revoked_at IS NULL", (bid,)
     ).fetchone()
