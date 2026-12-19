@@ -7,6 +7,7 @@ actor is always the participant the token belongs to.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import secrets
 import sqlite3
@@ -29,10 +30,12 @@ from hub.model import (
     TaskStatus,
     Visibility,
 )
+from hub.mvd import Proofs, looks_like_jwt
 from hub.tokens import new_token, token_hash
 
 MAX_TEXT = 16_000
 MAX_TITLE = 200
+log = logging.getLogger("hub.service")
 MAX_NAME = 60
 
 # The local operator: whoever runs the CLI on the machine that holds the
@@ -184,10 +187,12 @@ class Hub:
         conn: sqlite3.Connection,
         clock: Callable[[], datetime] | None = None,
         limits: Limits | None = None,
+        proofs: Proofs | None = None,
     ) -> None:
         self.conn = conn
         self.clock = clock or (lambda: datetime.now(UTC))
         self.limits = limits or Limits()
+        self.proofs = proofs
 
     # -- plumbing ---------------------------------------------------------
 
@@ -245,6 +250,8 @@ class Hub:
     # -- identity -----------------------------------------------------------
 
     def authenticate(self, token: str) -> Participant | None:
+        if self.proofs is not None and looks_like_jwt(token):
+            return self._authenticate_mvd(token)
         row = self.conn.execute(
             "SELECT p.*, t.id AS token_id, t.expires_at, t.revoked_at, t.parent,"
             " pt.expires_at AS p_expires, pt.revoked_at AS p_revoked, pt.parent AS g_id,"
@@ -275,6 +282,66 @@ class Hub:
         return replace(
             _participant(row), token=row["token_id"], delegated=row["parent"] is not None
         )
+
+    def _authenticate_mvd(self, token: str) -> Participant | None:
+        """The participant an MVD proof's role is linked to (ADR 0004), checked like a
+        token: the link's token row must not be revoked and the participant active."""
+        if self.proofs is None:
+            return None
+        agent = self.proofs.check(token)
+        if agent is None:
+            return None
+        row = self.conn.execute(
+            "SELECT p.*, t.id AS token_id, t.expires_at, t.revoked_at FROM mvd_link l "
+            "JOIN token t ON t.id = l.token JOIN participant p ON p.id = t.participant "
+            "WHERE l.subject = ?",
+            (agent.subject,),
+        ).fetchone()
+        if row is None:
+            log.warning("MVD proof for %r is not linked (subject %s)", agent.name, agent.subject)
+            return None
+        if row["revoked_at"] is not None or not row["active"]:
+            return None
+        if row["expires_at"] is not None and row["expires_at"] <= _now(self.clock):
+            return None
+        return replace(_participant(row), token=row["token_id"], mvd=True)
+
+    def is_mvd(self, token: str) -> bool:
+        """True when this credential would be read as an MVD proof."""
+        return self.proofs is not None and looks_like_jwt(token)
+
+    def link_mvd(self, actor: Participant, pid: str, subject: str, role: str) -> str:
+        """Let the MVD role with this ``subject`` (its id at the hub) act as ``pid``.
+        Returns the id of the token row the link hangs on; revoking it ends the link."""
+        target = self._get_participant(pid)
+        self._require(policy.can_set_role(actor), "only a trusted participant links MVD roles")
+        if target.kind is not Kind.AGENT:
+            raise Invalid("only an agent can be linked to an MVD role")
+        subject = _clean(subject, "subject", MAX_NAME)
+        role = _clean(role, "role", MAX_NAME)
+        tid = _new_id("t")
+        with self._tx() as c:
+            old = c.execute(
+                "SELECT t.revoked_at FROM mvd_link l JOIN token t ON t.id = l.token"
+                " WHERE l.subject = ?",
+                (subject,),
+            ).fetchone()
+            if old is not None and old["revoked_at"] is None:
+                raise Invalid("this MVD role is already linked; revoke its link token first")
+            # A revoked link gives way; its token row and the audit stay.
+            c.execute("DELETE FROM mvd_link WHERE subject = ?", (subject,))
+            c.execute(
+                "INSERT INTO token (id, participant, hash, label, created_at, expires_at) "
+                "VALUES (?, ?, ?, ?, ?, NULL)",
+                # The hash of a token nobody ever sees: this row only carries the link.
+                (tid, pid, token_hash(new_token()), f"MVD: {role}", _now(self.clock)),
+            )
+            c.execute(
+                "INSERT INTO mvd_link (subject, token, role, created_at) VALUES (?, ?, ?, ?)",
+                (subject, tid, role, _now(self.clock)),
+            )
+            self._audit(actor, "mvd.link", tid, f"for={pid} role={role}")
+        return tid
 
     def me(self, actor: Participant) -> dict[str, Any]:
         rows = self.conn.execute(
@@ -363,6 +430,8 @@ class Hub:
         The session is bound to the token: it ends when the token is revoked or
         expires, and never lives longer than the token.
         """
+        if self.is_mvd(token):
+            raise Forbidden("an MVD proof cannot start a browser session")
         actor = self.authenticate(token)
         if actor is None:
             raise Forbidden("unknown, expired or revoked token")
@@ -457,6 +526,7 @@ class Hub:
         # A token acts as its participant, private chats included. Only a trusted
         # participant (or the local operator) mints one, so an admin cannot
         # impersonate anyone.
+        self._require(not actor.mvd, "not with an MVD proof")
         self._require(policy.can_set_role(actor), "only a trusted participant issues tokens")
         label = _clean(label, "label", MAX_NAME)
         if days is not None and not 1 <= days <= 366:

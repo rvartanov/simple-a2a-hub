@@ -9,6 +9,8 @@ requires-python = ">=3.11"
 # v0 uses the standard library only. Every dependency added here must be
 # pinned exactly; uv.lock pins the whole tree with hashes.
 dependencies = [
+    # hub/vendor/mvd_verify.py (MVD proofs, ADR 0004) uses it directly.
+    "cryptography==51.0.1",
     "webauthn>=3.0.1,<4",
 ]
 classifiers = [
@@ -45,6 +47,8 @@ addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# Copied as is from the MegaVibe Dashboard; checked there (see hub/vendor/README.md).
+extend-exclude = ["hub/vendor"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]

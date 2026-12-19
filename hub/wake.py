@@ -156,8 +156,10 @@ def _target(hub: Hub, actor: Participant, pid: str | None) -> Participant:
 
 
 def _writer(hub: Hub, actor: Participant) -> None:
-    # An app's grant must not leave an address behind that keeps reporting.
+    # An app's grant or a five-minute MVD proof must not leave an address behind that
+    # keeps reporting (ADR 0004). This covers the REST routes and MCP alike.
     hub._require(not actor.delegated, "not with a token given to an app")
+    hub._require(not actor.mvd, "not with an MVD proof")
 
 
 def _row(hub: Hub, rid: str) -> sqlite3.Row:

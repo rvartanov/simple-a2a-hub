@@ -22,6 +22,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 from hub import client, wake
 from hub.api import make_app
 from hub.model import Kind, Layer, Role
+from hub.mvd import Proofs
 from hub.service import LOCAL_OPERATOR, Hub, HubError
 from hub.store import SchemaTooNewError, connect
 
@@ -108,6 +109,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     r = sub.add_parser("revoke", help="revoke a token by id")
     r.add_argument("token_id")
+
+    ml = sub.add_parser("mvd-link", help="let an MVD role act as an agent here (ADR 0004)")
+    ml.add_argument("name", help="the agent participant")
+    ml.add_argument("--subject", required=True, help="the role's id at the hub (from the log)")
+    ml.add_argument("--role", required=True, help="the role's name in MVD")
 
     b = sub.add_parser("block", help="block a participant")
     b.add_argument("name")
@@ -202,7 +208,11 @@ def _run(args: argparse.Namespace) -> int:
         return client.run(args)
     if args.cmd == "serve":
         _hub(args.db).conn.close()  # create or migrate once, before serving
-        app = make_app(lambda: _hub(args.db), public_url=os.environ.get("HUB_PUBLIC_URL"))
+        proofs = Proofs.from_env()  # MVD proofs (ADR 0004) when HUB_MVD_ISSUER is set
+        app = make_app(
+            lambda: Hub(connect(Path(args.db)), proofs=proofs),
+            public_url=os.environ.get("HUB_PUBLIC_URL"),
+        )
         if not args.no_webhooks:
             wake.start_thread(lambda: _hub(args.db))
         with make_server(
@@ -242,6 +252,9 @@ def _run(args: argparse.Namespace) -> int:
         tid, token = hub.issue_token(op, hub.find_participant(args.name).id, "link", args.days)
         print(f"token id: {tid} (revoke it to end the link)", file=sys.stderr)
         print(f"{args.base.rstrip('/')}/#join={token}")
+    elif args.cmd == "mvd-link":
+        tid = hub.link_mvd(op, hub.find_participant(args.name).id, args.subject, args.role)
+        print(f"link token id: {tid} (revoke it to end the link)")
     elif args.cmd == "revoke":
         hub.revoke_token(op, args.token_id)
     elif args.cmd == "conv-rename":

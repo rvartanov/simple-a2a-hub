@@ -58,6 +58,8 @@ class Participant:
     token: str | None = field(default=None, compare=False)
     # True when that token was given to an app through OAuth.
     delegated: bool = field(default=False, compare=False)
+    # True when this request came with an MVD proof (ADR 0004).
+    mvd: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
