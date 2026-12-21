@@ -12,3 +12,5 @@ build/
 *.db-wal
 *.db-shm
 *.token
+# Left behind when SQLite's in-memory name is taken for a file name.
+:memory:
