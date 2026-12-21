@@ -15,7 +15,9 @@ uv run hub serve --host 127.0.0.1 --port 8470
 
 - Zet elk token meteen in een kluis; de hub bewaart alleen een hash. Intrekken met `hub revoke <token-id>`.
 - Houd de API op localhost of een privénetwerk achter een TLS-proxy. Niet publiek maken zonder apart besluit.
-- Back-up: `sqlite3 hub.db ".backup backup.db"`.
+- Back-up: `sqlite3 hub.db ".backup backup.db"`. Doe dit dagelijks, controleer de kopie met `PRAGMA integrity_check` en versleutel haar voordat ze de server verlaat (restic, borg of age), met de sleutel op een andere plek: in de database staan het handboek en het toegangsregister.
+- Test elk kwartaal en na een schemawijziging of terugzetten werkt: zet een back-up in een tijdelijke map, wijs `HUB_DB` daarheen, start `hub serve` op een andere loopback-poort met `--no-webhooks` en open een gesprek en een handboekpagina. Gebruik voor de test nooit de echte database.
+- Blokkeer herhaalde mislukte aanmeldingen aan de rand: laat fail2ban het toegangslog van de proxy lezen en zoeken naar `401` en `429` op `POST`-verzoeken, met het adres van de client. De hub logt zelf geen adressen. Laat de beacon-paden uit dat log (zie hieronder).
 - Gezondheid: `GET /v0/health`. Logs tonen alleen methode, pad en status.
 - Terugdraaien: dienst stoppen, tokens intrekken.
 

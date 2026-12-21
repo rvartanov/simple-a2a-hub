@@ -15,7 +15,9 @@ uv run hub serve --host 127.0.0.1 --port 8470
 
 - Store each token in a secrets store at once; the hub keeps only a hash. Revoke with `hub revoke <token id>`.
 - Keep the API on localhost or a private network behind a TLS proxy. Do not expose it publicly without a separate decision.
-- Back up by copying the database with `sqlite3 hub.db ".backup backup.db"`.
+- Back up by copying the database with `sqlite3 hub.db ".backup backup.db"`. Run it daily, check the copy with `PRAGMA integrity_check`, and encrypt it before it leaves the server (restic, borg or age) with the key kept elsewhere: the database holds the handbook and the access register.
+- Test a restore every quarter and after a schema change: put a backup in a scratch directory, set `HUB_DB` to it, run `hub serve` on another loopback port with `--no-webhooks` and open a conversation and a handbook page. Never point the test at the live database.
+- Ban repeated failed sign-ins at the edge: let fail2ban read the proxy's access log and match `401` and `429` on `POST` requests with the client address. The hub logs no addresses itself. Leave beacon paths out of that log (below).
 - Health: `GET /v0/health`. Logs show method, path and status only.
 - Rollback: stop the service, revoke tokens.
 

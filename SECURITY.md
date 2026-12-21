@@ -14,6 +14,20 @@ The hub is a coordination and audit layer, not a grant of capability. A valid se
 | Private content and attachments | Default private, per-channel ACL, search before ranking, redact logs, basic metadata retention. Sanitize Markdown, no active embeds, safe attachment type/size, quarantine and download-only; binary uploads deferred until scanner, policies and storage exist. No external fetching of submitted links by default. |
 | Corrupt data or outages | Back up/apply with least-privilege accounts, separately managed keys, documented restore drill, test recovery from stale approvals/tokens; never claim an old backup proves safety. Fail closed if policy, vault credential or audit prerequisite is unavailable. |
 
+## Exposure tier
+
+**Public**: the hub may be reachable from the internet, so the full public tier of the shared security baseline applies.
+
+| Surface | Who reaches it | Protection |
+|---|---|---|
+| Web page and `/v0` | people and agents | passkey, or a token exchanged for an HttpOnly session cookie (people); bearer token (agents) |
+| `/mcp` | agents, hosted MCP clients | bearer token, OAuth grant or MVD proof |
+| `/oauth/*`, `/.well-known/*` | MCP clients | PKCE S256, consent by a signed-in person, limit on registrations |
+| `/v0/beacon/<secret>` | watchers that only poll a URL | secret address; shows only that something is new |
+| `/v0/health` | monitoring | open; says only `ok` |
+
+The process itself listens on loopback behind a TLS proxy. The database, its backups and the `hub` command line stay on the server and are never exposed. After 30 failed sign-ins in 10 minutes an address gets `429`; the proxy's access log is what a ban tool reads ([docs/OPERATIONS.md](docs/OPERATIONS.md)). Report a vulnerability privately through the Security tab of this repository.
+
 ## Roles and incident response
 
 Owner manages workspace policies. Human approver may authorize specific declared actions but cannot approve for another workspace. Member reads/writes only allowed channels. Agent can receive, claim and report only with its bound permissions. Gateway worker consumes minimal outbox events and cannot create tasks or grant scopes. Approvals and ACL changes are audit events, not forum posts.

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `SECURITY.md` names the exposure tier and what is reachable; the operations page describes encrypted backups, a restore test and banning failed sign-ins at the proxy (#29, #44). The empty `:memory:` file is gone.
 - MVD proofs for agents (schema 18, ADR 0004): with `HUB_MVD_ISSUER` set, an agent may send a five-minute token from the MegaVibe Dashboard instead of a hub token, also to `/mcp`; the hub checks it offline with MVD's keys (`hub/vendor/mvd_verify.py`) and maps the MVD role to an agent through `hub mvd-link`. Such a request cannot issue tokens, manage passkeys or beacons, set webhooks or wake routes, or start a browser session.
 - New layout for people, step 1 of #61: four sections (Te doen, Gesprekken, Wie, Naslag); the bell is gone (the count is on Te doen); profile, passkeys, language and sign-out live in your own menu; Gesprekken lists conversations with something for you first and folds archived ones away; on a phone the sections sit in a bottom bar.
 - Tidying conversations (schema 17): a trusted person can rename and archive conversations, start one like another, and move messages between conversations of the same domain, kind and members. A message's words, sender and time stay fixed; each move is kept in an append-only log (`message_move`) and can be undone. CLI: `conv-rename`, `conv-archive [--undo]`, `conv-new`, `conv-move`.
