@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -66,12 +68,12 @@ def test_an_added_name_fails_with_file_and_line_but_not_the_word(repo: Path) -> 
 
 
 def test_only_whole_words_in_the_same_case_count(repo: Path) -> None:
-    write(repo, {"src/b.py": "Zebedees zebedee xZebedee srv-x1\n"})
+    write(repo, {"src/b.py": "Zebedees zebedee xZebedee srv-xy\n"})
     assert run(repo)[0] == 0
-    write(repo, {"src/b.py": "Zebedee's\n(srv-x)\n"})
+    write(repo, {"src/b.py": "Zebedee's\n(srv-x)\nuser_Zebedee\nsrv-x1\n"})
     code, out = run(repo)
     assert code == 1
-    assert out.count("::error file=") == 2
+    assert out.count("::error file=") == 4
 
 
 def test_a_line_that_starts_with_plus_signs_is_read_as_text(repo: Path) -> None:
@@ -149,3 +151,23 @@ def test_a_file_name_cannot_write_its_own_log_command(repo: Path) -> None:
     code, out = run(repo)
     assert code == 1
     assert "\n::error::b.md" not in out
+
+
+def test_a_file_that_git_calls_binary_is_read_too(repo: Path) -> None:
+    (repo / "utf16.txt").write_bytes("line\nZebedee\n".encode("utf-16"))
+    (repo / "zero.txt").write_bytes(b"Zebedee\0\n")
+    write(repo, {".gitattributes": "b.txt -diff\n", "b.txt": "Zebedee\n"})
+    code, out = run(repo)
+    assert code == 1
+    assert {"utf16.txt", "zero.txt", "b.txt"} == set(re.findall(r"file=([^,]+)", out))
+
+
+def test_a_file_name_that_is_not_utf_8_is_read_too(repo: Path) -> None:
+    Path(os.fsdecode(os.fsencode(repo) + b"/caf\xe9.txt")).write_text("Zebedee\n")
+    write(repo, {})
+    assert run(repo)[0] == 1
+
+
+def test_a_label_that_looks_like_an_option_is_only_a_label(repo: Path) -> None:
+    write(repo, {"src/b.py": "x\n"})
+    assert run(repo, "--source", "src/", "--labels=-wip")[0] == 0

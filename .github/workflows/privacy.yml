@@ -45,5 +45,5 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: >-
-          python3 tools/check_names.py --base "$BASE" --labels "$LABELS"
+          python3 tools/check_names.py --base "$BASE" --labels="$LABELS"
           --source hub/
