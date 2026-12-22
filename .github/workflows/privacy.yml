@@ -1,4 +1,4 @@
-# Privacy check (ONE, 10-12-2026): fails a pull request whose added lines contain
+# Privacy check: fails a pull request whose added lines contain
 # the maintainer's real private identifiers (tailnet name, home network, private e-mail, ...).
 # The patterns live in the repository secret PRIVACY_PATTERNS (one extended regex per
 # line), never in the repo. The log only names files, never the matching text.
@@ -35,3 +35,15 @@ jobs:
           done < <(git diff --name-only --diff-filter=AM "${BASE}...HEAD")
           [ "$bad" = 0 ] && echo "No private identifiers in added lines."
           exit "$bad"
+
+      # The words (people, agents, own machines) live in the repository secret NEUTRAL_NAMES,
+      # one per line. The log shows the file and the line, never the word.
+      - name: Neutral names, and docs that move with the code
+        if: ${{ !cancelled() }}
+        env:
+          NEUTRAL_NAMES: ${{ secrets.NEUTRAL_NAMES }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: >-
+          python3 tools/check_names.py --base "$BASE" --labels "$LABELS"
+          --source hub/
