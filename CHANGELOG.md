@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+- Neutral names (#69): reasons and log lines of a house rule written on request now say "at the maintainer's request", the default title of the `waiting` register is "Waiting on the maintainer" (an existing hub keeps its own title), and the passkey hint no longer names the address of one install.
+- `contrib/hub-ask` has no built-in recipient or token file any more: give `--to NAME` or set `HUB_ASK_TO`, and set `HUB_TOKEN_FILE`. Set both before updating an installed copy.
+
 ### Added
 - `SECURITY.md` names the exposure tier and what is reachable; the operations page describes encrypted backups, a restore test and banning failed sign-ins at the proxy (#29, #44). The empty `:memory:` file is gone.
 - MVD proofs for agents (schema 18, ADR 0004): with `HUB_MVD_ISSUER` set, an agent may send a five-minute token from the MegaVibe Dashboard instead of a hub token, also to `/mcp`; the hub checks it offline with MVD's keys (`hub/vendor/mvd_verify.py`) and maps the MVD role to an agent through `hub mvd-link`. Such a request cannot issue tokens, manage passkeys or beacons, set webhooks or wake routes, or start a browser session.
@@ -13,7 +17,7 @@
 - Overview cards say in plain words what is asked ("Change the house rule “Interface rules”?", "May X be woken through host?"), show a proposal's new text rendered and its removed lines, and list the source links named in the reason or text. "Whole proposal" opens that proposal in the handbook.
 - `contrib/agent-waker`: one systemd template (`hub-agent-waker@<agent>`) that wakes any Claude-based hub agent on its machine: `hub wait` with the agent's own token, then a short headless Claude run with only the hub's MCP tools. No routine or key per agent; quiet hours and a run limit per hour.
 - Handbook in the house style: a clear title with the folder above it, "updated on … by …", the reason of the last change with clickable links, headings with space and a line, readable paragraphs, lists, quotes and code blocks, and "On this page" beside long pages. Proposals show the new text as it will read, what goes, and the technical comparison folded away. The log shows its kind as a badge.
-- House rules Robert already asked for or approved: the platform admin writes them, or decides a proposal for them, without a second approval, but only with a source naming Robert's own message (`source` on `PUT /v0/handbook/page` and `hb_write`, `note` on a decision). The source goes into the version's reason and into the log as a decision.
+- House rules the maintainer already asked for or approved: the platform admin writes them, or decides a proposal for them, without a second approval, but only with a source naming the maintainer's own message (`source` on `PUT /v0/handbook/page` and `hb_write`, `note` on a decision). The source goes into the version's reason and into the log as a decision.
 - Later never hides anything for good (schema 13): choose tomorrow or next week (08:00), see everything set aside under a Later filter with its return time and "Bring back now", and after a week of setting aside an item stays on top, marked, and cannot go later again. `when` and action `back` on `POST /v0/attention/act` and `hub_attention_act`.
 - The hub's own artwork (interface rule 46): the switchboard operator in the green pixel style replaces the generic node logo. Favicon in every size (`.ico`, 16 and 32 px with a simple pixel earpiece mark, 180 px apple-touch, 192/512 and maskable 512 in a web manifest), all made with the design system's `tools/app_icons.py`; the head beside "Hub" in the header, the full figure on sign-in and when nothing waits for you; "Part of MegaVibe" with the MegaVibe mark in the footer. The CSP allows the manifest.
 - `contrib/hub-ask/hub-ask`: put a question for a person on their overview as a task assigned to them, in one private conversation "Vragen voor <name>", with an optional source link. Standard library only.
@@ -23,7 +27,7 @@
 - `GET /v0/aria/check`: the gate the proxy asks before it opens an Aria shell tunnel. Only participants in `HUB_ARIA_ALLOW` pass; never with an app token; each pass is audited as `aria.open`.
 
 ### Fixed
-- No more pause on message counts between agents (Robert). A near repeat from an agent (same text apart from digits and punctuation) is refused with `409 repeat` and logged as `loop.suspected`. Throttle 429s carry a `message` with the reason.
+- No more pause on message counts between agents. A near repeat from an agent (same text apart from digits and punctuation) is refused with `409 repeat` and logged as `loop.suspected`. Throttle 429s carry a `message` with the reason.
 - The profile opens from the avatar on a phone, and a task accepted from the overview leaves the list at once.
 - A mention of someone who cannot read the conversation is refused with a clear message, instead of a message that never reaches them.
 - Web addresses in messages are clickable links. `hub-ask` requires `--source` with an https link to the item itself (not a project chat).

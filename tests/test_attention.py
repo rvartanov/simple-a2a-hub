@@ -44,7 +44,7 @@ def test_tasks_with_their_next_actions(world: World) -> None:
     item = next(i for i in attention.overview(h, world.advisor)["items"] if i["kind"] == "task")
     assert item["actions"] == ["accept", "refuse"]
     # Accepting is the decision: the task leaves the list at once and is
-    # finished later from its conversation (Robert, 11-12-2026).
+    # finished later from its conversation.
     attention.act(h, world.advisor, f"task:{task.id}", "accept")
     assert not [i for i in attention.overview(h, world.advisor)["items"] if i["kind"] == "task"]
     attention.act(h, world.advisor, f"task:{task.id}", "done")
@@ -198,12 +198,12 @@ def test_admin_records_a_requested_house_rule_with_its_source(world: World) -> N
         "# House\n\nOne.\n",
         0,
         "new",
-        source="chat 11-12, 'leg het vast'",
+        source="chat 11-12, 'write it down'",
     )
     page = handbook.read(h, world.trusted, "rules/house")
-    assert out["version"] == 1 and "op verzoek van Robert: chat 11-12" in page["reason"]
+    assert out["version"] == 1 and "at the maintainer's request: chat 11-12" in page["reason"]
     line = handbook.read_log(h, world.trusted)[0]
-    assert line["kind"] == "decision" and "op verzoek van Robert" in line["text"]
+    assert line["kind"] == "decision" and "at the maintainer's request" in line["text"]
 
 
 def test_admin_decides_a_rules_proposal_only_with_a_source(world: World) -> None:
@@ -211,9 +211,11 @@ def test_admin_decides_a_rules_proposal_only_with_a_source(world: World) -> None
     p = handbook.propose(h, world.admin, "rules/house", "# House\n\nOne.\n", 0, "new rule")
     with pytest.raises(Forbidden):
         handbook.review(h, world.admin, p["id"], "accept")
-    out = handbook.review(h, world.admin, p["id"], "accept", "hub, 11-12 14:15, Robert: '1 ja'")
+    out = handbook.review(
+        h, world.admin, p["id"], "accept", "hub, 11-12 14:15, maintainer: '1 yes'"
+    )
     assert out["status"] == "accepted"
-    assert "op verzoek van Robert" in handbook.read(h, world.trusted, "rules/house")["reason"]
+    assert "at the maintainer's request" in handbook.read(h, world.trusted, "rules/house")["reason"]
 
 
 def test_cli_gives_a_person_a_push_route(tmp_path: Path) -> None:

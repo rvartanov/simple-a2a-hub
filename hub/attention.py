@@ -204,8 +204,8 @@ def overview(hub: Hub, actor: Participant) -> dict[str, Any]:
             )
 
     # Tasks that still wait for this participant's answer. Once accepted, a task
-    # is decided and leaves the list; it is finished from its conversation
-    # (Robert, 11-12-2026: no second click).
+    # is decided and leaves the list; it is finished from its conversation without
+    # a second click.
     rows = hub.conn.execute(
         "SELECT id, conversation FROM message WHERE kind = ? AND assignee = ?"
         " AND status = 'open' ORDER BY seq",

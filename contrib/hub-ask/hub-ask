@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Put a question for a person on their hub overview, as a task assigned to them.
 
-    hub-ask "Mag de hub herstarten?" [--source URL] [--to Robert] [--title "Vragen voor Robert"]
+    hub-ask "May the hub restart?" --source URL --to person-a [--title "Vragen voor person-a"]
 
 It posts in one private conversation (made on first use) between you and the
 person, as a task assigned to them, so it shows under "Wacht op jou" with
-accept, done and refuse. The token is read from HUB_TOKEN_FILE (default
-~/.config/hub/one.token); the hub from HUB_URL (default http://127.0.0.1:8470).
+accept, done and refuse. HUB_ASK_TO names the person when --to is
+left out. The token is read from HUB_TOKEN_FILE; the hub from HUB_URL (default
+http://127.0.0.1:8470).
 Prints the conversation id and message seq. Standard library only.
 """
 
@@ -44,14 +45,20 @@ def main() -> None:
         required=True,
         help="deep link to the thing itself: the design, PR, document or form (not a chat screen)",
     )
-    ap.add_argument("--to", default="Robert", help="participant name (default Robert)")
+    ap.add_argument(
+        "--to", default=os.environ.get("HUB_ASK_TO"), help="participant name (default: HUB_ASK_TO)"
+    )
     ap.add_argument("--title", help="conversation title (default 'Vragen voor <to>')")
     ap.add_argument("--domain", default="techniek")
     a = ap.parse_args()
     if not a.source.startswith("https://") or "/code/project/" in a.source:
         sys.exit("hub-ask: --source must be an https link to the item itself, not a project chat")
+    if not a.to:
+        sys.exit("hub-ask: give --to or set HUB_ASK_TO")
+    if not os.environ.get("HUB_TOKEN_FILE"):
+        sys.exit("hub-ask: set HUB_TOKEN_FILE to the file with your hub token")
     base = os.environ.get("HUB_URL", "http://127.0.0.1:8470").rstrip("/")
-    tfile = Path(os.environ.get("HUB_TOKEN_FILE", "~/.config/hub/one.token")).expanduser()
+    tfile = Path(os.environ["HUB_TOKEN_FILE"]).expanduser()
     token = tfile.read_text().strip()
     title = a.title or f"Vragen voor {a.to}"
 

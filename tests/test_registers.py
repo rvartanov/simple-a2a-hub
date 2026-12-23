@@ -106,7 +106,7 @@ def test_checks(world: World) -> None:
         admin,
         "access",
         "ops-ssh",
-        {"holder": world.ops.id, "to": "luxor", "kind": "ssh", "review_by": "2026-12-01"},
+        {"holder": world.ops.id, "to": "server-a", "kind": "ssh", "review_by": "2026-12-01"},
         0,
     )
     hub.set_active(trusted, world.ops.id, False)
@@ -117,5 +117,5 @@ def test_checks(world: World) -> None:
     assert ("components", "waakhond", "no manual path (works without AI)") in problems
     assert any(k == "hub" and "older than 30 days" in p for _, k, p in problems)
     assert any(k == "ops-ssh" and "not an active participant" in p for _, k, p in problems)
-    assert ("access", "ops-ssh", "to: no component luxor") in problems
+    assert ("access", "ops-ssh", "to: no component server-a") in problems
     assert any(k == "ops-ssh" and "review_by passed" in p for _, k, p in problems)

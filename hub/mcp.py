@@ -145,8 +145,9 @@ TOOLS: list[dict[str, Any]] = [
                 "reason": {"type": "string"},
                 "source": {
                     "type": "string",
-                    "description": "house rules only, platform admin: Robert's own request or "
-                    "approval this change carries out (date, where, his words or a link)",
+                    "description": "house rules only, platform admin: the maintainer's own "
+                    "request or approval this change carries out (date, where, the words or a "
+                    "link)",
                 },
             },
             "required": ["path", "body", "base_version"],
@@ -205,8 +206,8 @@ TOOLS: list[dict[str, Any]] = [
                 "decision": {"type": "string", "enum": ["accept", "reject", "withdraw"]},
                 "note": {
                     "type": "string",
-                    "description": "for a house rule decided by the platform admin: Robert's own "
-                    "request or approval (date, where, his words or a link)",
+                    "description": "for a house rule decided by the platform admin: the "
+                    "maintainer's own request or approval (date, where, the words or a link)",
                 },
             },
             "required": ["id", "decision"],
