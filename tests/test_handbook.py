@@ -42,12 +42,12 @@ def test_stale_base_is_a_conflict(world: World) -> None:
 def test_who_may_write(world: World) -> None:
     hub = world.hub
     with pytest.raises(Forbidden):
-        hb.write(hub, world.ops, "momo", PAGE, 0)
-    hb.write(hub, world.trusted, "momo", PAGE, 0)
+        hb.write(hub, world.ops, "agent-a", PAGE, 0)
+    hb.write(hub, world.trusted, "agent-a", PAGE, 0)
     app = dataclasses.replace(world.admin, delegated=True)
     with pytest.raises(Forbidden):
         hb.write(hub, app, "other", PAGE, 0)
-    assert hb.read(hub, app, "momo")["version"] == 1  # an app may read
+    assert hb.read(hub, app, "agent-a")["version"] == 1  # an app may read
 
 
 def test_versions_are_kept_forever(world: World) -> None:
@@ -156,7 +156,7 @@ def test_http_routes(world: World) -> None:
 def test_log(world: World) -> None:
     hub = world.hub
     hb.log(hub, world.ops, "change", "Restarted the hub after an upgrade.", "services/hub")
-    hb.log(hub, world.admin, "decision", "Robert, 11-12-2026: the handbook lives in the hub.")
+    hb.log(hub, world.admin, "decision", "The handbook lives in the hub.")
     with pytest.raises(Forbidden):
         hb.log(hub, world.ops, "decision", "I decide.")
     with pytest.raises(Invalid):

@@ -92,8 +92,8 @@ class Limits:
     per_minute: int = 20
     per_day: int = 500
     duplicate_window: int = 10  # same text among the sender's last N messages here
-    # No pause on message counts (Robert, 12-12-2026: agents talk fast, "dit moet
-    # gelijk goed gaan"). Costs are bounded by the limits above; a loop shows as
+    # No pause on message counts: agents talk fast, and a pause would stop
+    # normal work. Costs are bounded by the limits above; a loop shows as
     # repeated content, which the duplicate check below refuses with a reason.
     agent_turns: int = 0  # 0 = off; a deployment may still set a count-based pause
     agent_quiet: timedelta = timedelta(minutes=10)
@@ -982,7 +982,7 @@ class Hub:
             raise Invalid("only a task has an assignee")
         mentioned = self._mentions(text, mentions)
         # A mention must reach its reader: refuse it when they cannot read here,
-        # instead of a message that silently never arrives (Robert, 11-12-2026).
+        # instead of a message that silently never arrives.
         for pid in mentioned:
             other = self._get_participant(pid)
             if not self._can_read(other, conv):
@@ -1068,8 +1068,7 @@ class Hub:
         """Stop agents from talking among themselves for ever: after N messages in
         a row within a short time from the same two agents and no human, they may
         only write again once a human has. One agent posting updates alone is not a
-        loop, nor is a discussion among several agents, nor a slow exchange
-        (Robert, 12-12-2026: the guard may be "veel ruimer")."""
+        loop, nor is a discussion among several agents, nor a slow exchange."""
         if actor.kind is not Kind.AGENT or self.limits.agent_turns <= 0:
             return
         cutoff = (self.clock().astimezone(UTC) - self.limits.agent_quiet).strftime(

@@ -8,7 +8,7 @@ and the number of unread direct items. The watcher then reads its inbox with its
 real token.
 
 A beacon is not a token: it grants no other access. Only its SHA-256 hash is
-stored; the secret is shown once. It is revoked like a token (Robert, 12-12-2026).
+stored; the secret is shown once. It is revoked like a token.
 """
 
 from __future__ import annotations

@@ -66,7 +66,7 @@ def rights(hub: Hub, actor: Participant, meta: dict[str, Any]) -> tuple[bool, bo
     """
     if not actor.active or actor.delegated:
         return False, False
-    ops = policy.can_administer(actor)  # ONE and Robert
+    ops = policy.can_administer(actor)
     cls = meta["class"]
     if cls == "rules":
         return False, ops or _is_human_trusted(actor)
@@ -84,16 +84,16 @@ def may_approve(hub: Hub, actor: Participant, meta: dict[str, Any]) -> bool:
     return rights(hub, actor, meta)[0]
 
 
-MIN_SOURCE = 10  # a source names Robert's message: date, place and his words or a link
+MIN_SOURCE = 10  # a source names the maintainer's message: date, place and the words or a link
 
 
 def _on_request(actor: Participant, meta: dict[str, Any], source: str) -> bool:
     """A house rule the decider already asked for or approved elsewhere.
 
     The platform admin may then write it, or decide a proposal for it, without a
-    second approval, but only with a source that names Robert's own message
-    (date, where, his words or a link). The source goes into the version's reason
-    and into the log as a decision, so it stays checkable (Robert, 11-12-2026).
+    second approval, but only with a source that names the maintainer's own
+    message (date, where, the words or a link). The source goes into the version's reason
+    and into the log as a decision, so it stays checkable.
     """
     return (
         meta["class"] == "rules"
@@ -108,7 +108,9 @@ def _log_request(
     hub: Hub, c: Any, actor: Participant, path: str, version: int | None, what: str, source: str
 ) -> None:
     text = (
-        f"{what} {path}" + (f" v{version}" if version else "") + f" op verzoek van Robert: {source}"
+        f"{what} {path}"
+        + (f" v{version}" if version else "")
+        + f" at the maintainer's request: {source}"
     )
     c.execute(
         "INSERT INTO hb_log (author, token, kind, text, page, created_at)"
@@ -261,7 +263,7 @@ def write(
 ) -> dict[str, Any]:
     """Save a new version. ``base_version`` is the version the text builds on
     (None or 0 for a new page). Without the right to change the page directly,
-    use :func:`propose`; for a house rule Robert asked for, give ``source``."""
+    use :func:`propose`; for a house rule the maintainer asked for, give ``source``."""
     body, reason = _check_text(path, body, reason)
     source = _clean(source, MAX_REASON, "source").strip()
     meta = _meta_or_default(hub, actor, path)
@@ -269,10 +271,12 @@ def write(
     if not rights(hub, actor, meta)[0] and not requested:
         hint = " directly; propose the change" if rights(hub, actor, meta)[1] else ""
         if meta["class"] == "rules" and policy.can_administer(actor):
-            hint = " without a source: name Robert's request in source, or propose the change"
+            hint = (
+                " without a source: name the maintainer's request in source, or propose the change"
+            )
         hub._require(False, f"you may not change this page{hint}")
     if requested:
-        reason = f"{reason} (op verzoek van Robert: {source})".strip()[:MAX_REASON]
+        reason = f"{reason} (at the maintainer's request: {source})".strip()[:MAX_REASON]
     with hub._tx() as c:
         version, title = _save(
             hub, c, actor.id, actor.token, meta, path, body, base_version, reason, restored_from
@@ -391,7 +395,7 @@ def review(hub: Hub, actor: Participant, pid: str, decision: str, note: str = ""
             may_approve(hub, actor, meta) or requested,
             "you may not decide on this proposal"
             + (
-                " without a source: name Robert's request in note"
+                " without a source: name the maintainer's request in note"
                 if meta["class"] == "rules" and policy.can_administer(actor)
                 else ""
             ),
@@ -417,7 +421,7 @@ def review(hub: Hub, actor: Participant, pid: str, decision: str, note: str = ""
                 row["body"],
                 row["base_version"],
                 f"{why} (approved by {actor.name}"
-                + (f", op verzoek van Robert: {note}" if requested else "")
+                + (f", at the maintainer's request: {note}" if requested else "")
                 + ")",
                 None,
             )

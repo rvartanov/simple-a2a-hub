@@ -102,7 +102,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         ],
     },
     "waiting": {
-        "title": "Waiting on Robert",
+        "title": "Waiting on the maintainer",
         "about": "Open points that need the decider, with who raised them and since when.",
         "class": "shared",
         "fields": [

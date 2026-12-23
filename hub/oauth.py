@@ -12,9 +12,9 @@ Clients register themselves (RFC 7591); registration alone gives no access.
 Public clients (PKCE only) and confidential ones (a client secret, sent in the
 body or with HTTP Basic) are both accepted; PKCE S256 is always required.
 
-The trusted person may approve a client *as an agent* (Robert, 12-12-2026: "zorg
-dat ChatGPT een eigen agentidentiteit krijgt"): the grant then belongs to that
-agent, hangs on a dedicated token of the agent and has only the agent's rights.
+The trusted person may approve a client *as an agent*, so a hosted assistant has
+an identity of its own: the grant then belongs to that agent, hangs on a dedicated
+token of the agent and has only the agent's rights.
 """
 
 from __future__ import annotations

@@ -1,5 +1,7 @@
 # Roadmap / Fasering
 
+This is the plan for the wider architecture, written before the first release. What runs today is the smaller hub of [ADR 0001](docs/adr/0001-v0-small-hub.md), released as `v0.1.0-beta.1` to `v0.1.0-beta.4`; no alpha was released.
+
 | Phase | Deliverable | Gate |
 |---|---|---|
 | 0 · Decision | This proposal, verified source links, reviewed repository, NL decision brief and mascot | The maintainer chooses first clients, OAuth provider and safe test setup. No implementation or deployment before decision. |

@@ -40,7 +40,7 @@ def test_render(world: World, tmp_path: Path) -> None:
         {"purpose": "a | b", "status": "present", "owner": admin.id},
         0,
     )
-    hb.log(hub, admin, "decision", "Robert: values stay off the pages.")
+    hb.log(hub, admin, "decision", "Maintainer: values stay off the pages.")
     out = tmp_path / "out"
     got = export.render(hub, admin, out)
     assert got["pages"] == 1 and got["missing"] == ["port"]
@@ -49,7 +49,7 @@ def test_render(world: World, tmp_path: Path) -> None:
     assert "| hub | a \\| b |" in table and "Admin Bot" in table
     assert json.loads((out / "registers/components.json").read_text())[0]["owner"] == "Admin Bot"
     assert oct((out / "services/hub.md").stat().st_mode)[-3:] == "640"
-    assert "decision: Robert: values stay off the pages." in (out / "hub-log.md").read_text()
+    assert "decision: Maintainer: values stay off the pages." in (out / "hub-log.md").read_text()
     with pytest.raises(Invalid):
         export.render(hub, admin, out)  # not empty
     with pytest.raises(Forbidden):
